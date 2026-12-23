@@ -19,19 +19,25 @@ require_once __DIR__ . '/../../../db.php';
 require_once __DIR__ . '/../../../saison_helper.php';
 require_once __DIR__ . '/../../../sportwinner_helper.php';
 require_once __DIR__ . '/../../../saison_bestenliste_helper.php';
+require_once __DIR__ . '/../../../mannschaftsrekord_helper.php';
 $vereinInfo = require __DIR__ . '/../../../verein_info.php';
 
-// --- Saisonbestenliste sofort aus Sportwinner aktualisieren -----------------
+// --- Saisonbestenliste + Mannschaftsrekorde sofort aus Sportwinner aktualisieren ---
 $refreshInfo = null;
 if (($_POST['action'] ?? '') === 'refresh_saison') {
     csrf_verify();
-    $rows = refreshSaisonBestenliste($pdo, true);
+    $ligenInfo = null;
+    $rows = refreshSaisonBestenliste($pdo, true, $ligenInfo);
     $aktS = bl_aktuelle_saison($pdo);
+    $mr = mr_import($pdo, !empty($_POST['voll']), 100);
     $refreshInfo = [
         'anzahl' => count($rows),
         'label'  => $aktS['label'] ?? '?',
         'stand'  => $aktS ? bl_cache_stand($pdo, (int) $aktS['id']) : null,
-        'ok'     => $aktS && !empty($aktS['sw_saison_id']) && !empty($aktS['sw_liga_id']),
+        'ok'     => $aktS && !empty($aktS['sw_saison_id']),
+        'liga'   => $ligenInfo,
+        'mr'     => $mr,
+        'rekorde' => mr_rekorde($pdo),
     ];
 }
 
@@ -353,34 +359,93 @@ require_once __DIR__ . '/../../../templates/navigation.php';
     <div class="content-tile" style="max-width: 800px; border-left: 4px solid #3498db;">
         <p style="margin-top: 0;">
             Die <strong>Saisonbestenliste</strong> (Ø&nbsp;Holz und bestes Einzelergebnis je Spieler)
-            wird inzwischen <strong>automatisch</strong> aus Sportwinner aktualisiert &ndash; wöchentlich
-            montags im Zeitraum 01.09.&ndash;01.05. Zurückliegende Saisons liegen fest hinterlegt.
+            wird <strong>automatisch</strong> aus Sportwinner aktualisiert &ndash; wöchentlich
+            montags im Zeitraum 01.09.&ndash;01.05. Dabei werden <strong>alle Ligen</strong> der Saison
+            durchsucht, nicht nur eine: Spielt jemand in mehreren Mannschaften, zählen alle Spiele und
+            das beste Einzelergebnis aus allen Ligen. Angezeigt werden nur aktive und passive Mitglieder.
+            Zurückliegende Saisons liegen fest hinterlegt.
+        </p>
+        <p>
+            Beim Import werden außerdem <strong>Heim- und Auswärtsrekord</strong> der Mannschaften über
+            <strong>alle Saisons</strong> ausgewertet. Der erste Lauf braucht dafür etwas länger (alle
+            Saisons und Ligen werden einmal durchsucht), danach werden nur noch neue Spiele geladen.
         </p>
         <p style="margin-bottom: 10px;">
-            Dieser Dialog dient noch der Übernahme des <strong>Mannschaftsergebnisses</strong> in den
+            Der Dialog darunter dient der Übernahme des <strong>Mannschaftsergebnisses</strong> in den
             Ligaspiel-Termin sowie als manueller Notnagel für die All-Time-Bestwerte.
         </p>
         <form method="POST" style="margin: 0;">
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="refresh_saison">
             <button type="submit" class="btn btn-secondary btn-sm">
-                <i class="fa-solid fa-rotate"></i> Saisonbestenliste jetzt aus Sportwinner aktualisieren
+                <i class="fa-solid fa-rotate"></i> Saisonbestenliste &amp; Mannschaftsrekorde jetzt aus Sportwinner aktualisieren
             </button>
+            <label style="display: block; margin-top: 8px; font-size: 0.85rem; color: #666; cursor: pointer;">
+                <input type="checkbox" name="voll" value="1">
+                Alle zurückliegenden Saisons komplett neu abgleichen (dauert länger)
+            </label>
         </form>
         <?php if ($refreshInfo): ?>
+            <?php $mr = $refreshInfo['mr']; $li = $refreshInfo['liga']; ?>
             <div style="margin-top: 12px; padding: 10px 14px; border-radius: 4px;
                         background: <?= $refreshInfo['ok'] ? '#d4edda' : '#fff3cd' ?>;
                         border: 1px solid <?= $refreshInfo['ok'] ? '#c3e6cb' : '#ffeeba' ?>;">
                 <?php if ($refreshInfo['ok']): ?>
-                    Saison <?= htmlspecialchars($refreshInfo['label']) ?>:
-                    <strong><?= (int) $refreshInfo['anzahl'] ?></strong> Spieler in der Bestenliste.
+                    <strong>Saisonbestenliste <?= htmlspecialchars($refreshInfo['label']) ?>:</strong>
+                    <?= (int) $refreshInfo['anzahl'] ?> Spieler aus
+                    <?= (int) $li['ligen'] ?> durchsuchten Ligen
+                    <?php if (!empty($li['ligen_mit_spielern'])): ?>
+                        (Treffer in: <?= swH(implode(', ', $li['ligen_mit_spielern'])) ?>)
+                    <?php endif; ?>.
                     <?php if ($refreshInfo['stand']): ?>
                         Stand: <?= date('d.m.Y H:i', strtotime($refreshInfo['stand'])) ?> Uhr.
                     <?php endif; ?>
+                    <?php if ((int) $li['all_time'] > 0): ?>
+                        <?= (int) $li['all_time'] ?> neue All-Time-Bestwert(e) (120 Wurf) übernommen.
+                    <?php endif; ?>
+                    <?php if (!empty($li['api_fehler'])): ?>
+                        <div style="color: #b45309;">&#9888; Sportwinner war nicht erreichbar &ndash; der bisherige Stand wurde behalten.</div>
+                    <?php elseif (!empty($li['abgebrochen'])): ?>
+                        <div style="color: #b45309;">&#9888; Zeitlimit erreicht &ndash; der bisherige Stand wurde behalten. Bitte erneut ausführen.</div>
+                    <?php endif; ?>
                 <?php else: ?>
-                    Für die aktuelle Saison sind noch keine Sportwinner-IDs hinterlegt
-                    (<code>saisons.sw_saison_id</code> / <code>sw_liga_id</code>) &ndash; bitte zuerst setzen.
+                    Für die aktuelle Saison ist noch keine Sportwinner-Saison hinterlegt
+                    (<code>saisons.sw_saison_id</code>) &ndash; bitte zuerst setzen.
                 <?php endif; ?>
+
+                <div style="margin-top: 8px;">
+                    <strong>Mannschaftsrekorde:</strong>
+                    <?php if (!$mr['ok']): ?>
+                        <span style="color: #b45309;"><?= htmlspecialchars($mr['fehler']) ?></span>
+                    <?php else: ?>
+                        <?= (int) $mr['saisons'] ?> Saison(en) durchsucht
+                        (<?= (int) $mr['saisons_uebersprungen'] ?> bereits vollständig erfasst),
+                        <?= (int) $mr['spiele'] ?> Spiele der eigenen Mannschaften geprüft,
+                        <strong><?= (int) $mr['neu'] ?> neu erfasst</strong>.
+                        <?php if ($mr['abgebrochen']): ?>
+                            <div style="color: #b45309;">&#9888; Zeitlimit erreicht &ndash; bitte erneut ausführen, der nächste Lauf macht weiter.</div>
+                        <?php endif; ?>
+                        <?php if ($mr['holz_fehler']): ?>
+                            <div style="color: #b45309;">&#9888; Die Spielerdetails waren nicht abrufbar
+                                (<?= (int) $mr['ohne_holz'] ?> Spiele ohne Holz). Vermutlich ist der Fingerprint
+                                <code>data/sw_thumbmark.json</code> abgelaufen.</div>
+                        <?php elseif ($mr['ohne_holz'] > 0): ?>
+                            <div style="color: #666;"><?= (int) $mr['ohne_holz'] ?> Spiele ohne Holz-Details bei Sportwinner (werden später erneut versucht).</div>
+                        <?php endif; ?>
+                    <?php endif; ?>
+                    <?php foreach (['heim' => 'Heim-Rekord', 'auswaerts' => 'Auswärts-Rekord'] as $k => $titel): ?>
+                        <?php $rk = $refreshInfo['rekorde'][$k]; ?>
+                        <div>
+                            <?= $titel ?>:
+                            <?php if ($rk): ?>
+                                <strong><?= (int) $rk['holz'] ?> Holz</strong> gegen <?= swH($rk['gegner']) ?>
+                                <?= $rk['datum'] ? '(' . date('d.m.Y', strtotime($rk['datum'])) . ')' : '' ?>
+                            <?php else: ?>
+                                noch kein Spiel erfasst
+                            <?php endif; ?>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
             </div>
         <?php endif; ?>
     </div>

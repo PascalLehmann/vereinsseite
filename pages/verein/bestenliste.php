@@ -8,6 +8,7 @@ ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 require_once __DIR__ . '/../../db.php';
 require_once __DIR__ . '/../../saison_helper.php';
 require_once __DIR__ . '/../../saison_bestenliste_helper.php';
+require_once __DIR__ . '/../../mannschaftsrekord_helper.php';
 
 // 2. LAYOUT EINBINDEN
 $pageTitle = "Vereinsbestenliste";
@@ -20,6 +21,7 @@ $stmt120 = $pdo->query("
     SELECT vorname, nachname, best_120_wert, best_120_datum, best_120_ort
     FROM mitglieder
     WHERE best_120_wert IS NOT NULL AND best_120_wert > 0
+      AND status IN ('aktiv', 'passiv')
     ORDER BY best_120_wert DESC
 ");
 $bestenliste_120 = $stmt120->fetchAll(PDO::FETCH_ASSOC);
@@ -29,6 +31,7 @@ $stmt100 = $pdo->query("
     SELECT vorname, nachname, best_100_wert, best_100_datum, best_100_ort
     FROM mitglieder
     WHERE best_100_wert IS NOT NULL AND best_100_wert > 0
+      AND status IN ('aktiv', 'passiv')
     ORDER BY best_100_wert DESC
 ");
 $bestenliste_100 = $stmt100->fetchAll(PDO::FETCH_ASSOC);
@@ -38,29 +41,15 @@ $stmt200 = $pdo->query("
     SELECT vorname, nachname, best_200_wert, best_200_datum, best_200_ort
     FROM mitglieder
     WHERE best_200_wert IS NOT NULL AND best_200_wert > 0
+      AND status IN ('aktiv', 'passiv')
     ORDER BY best_200_wert DESC
 ");
 $bestenliste_200 = $stmt200->fetchAll(PDO::FETCH_ASSOC);
 
-// --- Mannschafts-Rekord: höchstes Team-Gesamt-Holz in einem Spiel (120 Wurf, all-time) ---
-$mannschaftsRekord = null;
-$teamRegex = '/eisingen|n[üu]{1,2}nerkiller|9\s?killer/i';
-foreach ($pdo->query("SELECT heim, gast, holz_heim, holz_gast, datum FROM news_spielberichte WHERE is120Wurf = 1")->fetchAll(PDO::FETCH_ASSOC) as $r) {
-    $wirHeim = (bool) preg_match($teamRegex, (string) $r['heim']);
-    $wirGast = (bool) preg_match($teamRegex, (string) $r['gast']);
-    if (!$wirHeim && !$wirGast) {
-        continue;
-    }
-    $holz = (int) ($wirHeim ? $r['holz_heim'] : $r['holz_gast']);
-    if ($holz > 0 && (!$mannschaftsRekord || $holz > $mannschaftsRekord['holz'])) {
-        $mannschaftsRekord = [
-            'holz' => $holz,
-            'gegner' => trim($wirHeim ? $r['gast'] : $r['heim']),
-            'datum' => trim(preg_replace('/^[A-Za-zäöü]{2}\.\s*/', '', (string) $r['datum'])),
-            'heim' => $wirHeim,
-        ];
-    }
-}
+// --- Mannschaftsrekorde: höchstes Team-Gesamt-Holz in einem 120-Wurf-Spiel, getrennt nach
+// Heim und Auswärts, über alle Saisons. Wird beim Bestenlisten-Import ausgewertet
+// (mannschaftsrekord_helper.php).
+$rekorde = mr_rekorde($pdo);
 
 // --- Saisonbestenliste (120 Wurf, eigene Mannschaft) -------------------------
 // Aktuelle Saison: automatisch aus Sportwinner (command=GetSchnitt), montags im
@@ -84,7 +73,7 @@ if (!in_array($blAktivLabel, array_column($blLabels, 'label'), true)) {
 
 $blData = $blAktivLabel !== ''
     ? getSaisonBestenliste($pdo, $blAktivLabel)
-    : ['quelle' => 'leer', 'liga' => '', 'klub' => '', 'stand' => null, 'rows' => []];
+    : ['quelle' => 'leer', 'liga' => '', 'klub' => '', 'stand' => null, 'ligen' => [], 'ausgeblendet' => 0, 'rows' => []];
 
 $saisonBest = array_values(array_filter($blData['rows'], fn($r) => (int) $r['best'] > 0));
 usort($saisonBest, fn($a, $b) => ($b['best'] <=> $a['best']) ?: strcmp($a['name'], $b['name']));
@@ -96,19 +85,39 @@ usort($saisonSchnitt, fn($a, $b) => ($b['schnitt'] <=> $a['schnitt']) ?: strcmp(
 <main class="content">
     <h1>Vereinsbestenliste</h1>
 
-    <?php if ($mannschaftsRekord): ?>
-        <div class="content-tile"
-            style="max-width: 640px; margin: 0 auto 30px; text-align: center; border-top: 4px solid var(--sidebar-color);">
-            <h3 class="bestenliste-header" style="justify-content: center;">Mannschafts-Rekord</h3>
-            <div style="font-size: 2rem; font-weight: bold; color: var(--sidebar-color); line-height: 1.1;">
-                <?= (int) $mannschaftsRekord['holz'] ?> Holz
-            </div>
-            <div style="color: #666; margin-top: 6px;">
-                <?= $mannschaftsRekord['heim'] ? 'Heimspiel' : 'Auswärtsspiel' ?> gegen
-                <?= htmlspecialchars($mannschaftsRekord['gegner']) ?>
-                <?= $mannschaftsRekord['datum'] !== '' ? ' &middot; ' . htmlspecialchars($mannschaftsRekord['datum']) : '' ?>
-            </div>
+    <?php
+    $rekordKacheln = [
+        'Heim-Rekord'      => $rekorde['heim'],
+        'Auswärts-Rekord'  => $rekorde['auswaerts'],
+    ];
+    $rekordKacheln = array_filter($rekordKacheln);
+    ?>
+    <?php if ($rekordKacheln): ?>
+        <div style="display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; margin: 0 auto 30px; max-width: 900px;">
+            <?php foreach ($rekordKacheln as $titel => $rk): ?>
+                <div class="content-tile"
+                    style="flex: 1 1 280px; max-width: 440px; text-align: center; border-top: 4px solid var(--sidebar-color);">
+                    <h3 class="bestenliste-header" style="justify-content: center;"><?= htmlspecialchars($titel) ?></h3>
+                    <div style="font-size: 2rem; font-weight: bold; color: var(--sidebar-color); line-height: 1.1;">
+                        <?= (int) $rk['holz'] ?> Holz
+                    </div>
+                    <div style="color: #666; margin-top: 6px;">
+                        gegen <?= swH($rk['gegner']) ?>
+                        <?= $rk['datum'] ? ' &middot; ' . date('d.m.Y', strtotime($rk['datum'])) : '' ?>
+                    </div>
+                    <?php if ($rk['mannschaft'] !== '' || $rk['saison']): ?>
+                        <div style="color: #888; font-size: 0.85rem; margin-top: 4px;">
+                            <?= swH(trim($rk['mannschaft'])) ?>
+                            <?= $rk['liga'] !== '' ? ' &middot; ' . swH($rk['liga']) : '' ?>
+                            <?= $rk['saison'] ? ' &middot; Saison ' . htmlspecialchars($rk['saison']) : '' ?>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; ?>
         </div>
+        <p style="text-align: center; color: #888; font-size: 0.85rem; margin: -15px 0 30px;">
+            Höchstes Mannschaftsergebnis im 120-Wurf-Spiel &ndash; alle Saisons
+        </p>
     <?php endif; ?>
 
     <div class="bestenlisten-grid">
@@ -186,11 +195,13 @@ usort($saisonSchnitt, fn($a, $b) => ($b['schnitt'] <=> $a['schnitt']) ?: strcmp(
             Abschlusstabelle<?= $blData['liga'] !== '' ? ' &middot; ' . htmlspecialchars($blData['liga']) : '' ?>
             <?= $blData['klub'] !== '' ? ' &middot; als &bdquo;' . htmlspecialchars($blData['klub']) . '&ldquo;' : '' ?>
         <?php elseif ($blData['quelle'] === 'live' && !empty($blData['stand'])): ?>
-            120-Wurf-Ligaspiele der Mannschaft &ndash; automatisch aus Sportwinner &middot;
+            120-Wurf-Ligaspiele aller Mannschaften des Vereins &ndash; automatisch aus Sportwinner &middot;
             Stand: <?= date('d.m.Y', strtotime($blData['stand'])) ?>
+            <?= $blData['ligen'] ? '<br>Berücksichtigte Ligen: ' . swH(implode(', ', $blData['ligen'])) : '' ?>
         <?php else: ?>
-            120-Wurf-Ligaspiele der Mannschaft &ndash; automatisch aus Sportwinner übernommen.
+            120-Wurf-Ligaspiele aller Mannschaften des Vereins &ndash; automatisch aus Sportwinner übernommen.
         <?php endif; ?>
+        <br><span style="font-size: 0.85rem;">Nur aktive und passive Mitglieder.</span>
     </p>
 
     <?php
@@ -206,13 +217,18 @@ usort($saisonSchnitt, fn($a, $b) => ($b['schnitt'] <=> $a['schnitt']) ?: strcmp(
                             <div class="bestenliste-platz"><?= $index + 1 ?>.</div>
                             <div class="bestenliste-details">
                                 <div class="bestenliste-name-wert">
-                                    <strong><?= htmlspecialchars($e['name']) ?></strong>
+                                    <strong><?= swH($e['name']) ?></strong>
                                     <span class="bestenliste-wert">
                                         <?= $istSchnitt ? htmlspecialchars(number_format((float) $e[$wertKey], 2, ',', '.')) : (int) $e[$wertKey] ?> Holz
                                     </span>
                                 </div>
                                 <div class="bestenliste-meta">
                                     <?= (int) $e['spiele'] ?> <?= (int) $e['spiele'] === 1 ? 'Spiel' : 'Spiele' ?>
+                                    <?php if (!$istSchnitt && !empty($e['best_liga']) && count($e['ligen'] ?? []) > 1): ?>
+                                        &middot; Bestwert in <?= swH($e['best_liga']) ?>
+                                    <?php elseif ($istSchnitt && count($e['ligen'] ?? []) > 1): ?>
+                                        &middot; <?= count($e['ligen']) ?> Ligen
+                                    <?php endif; ?>
                                 </div>
                             </div>
                         </li>
