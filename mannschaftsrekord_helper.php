@@ -7,7 +7,9 @@
  * unserer Mannschaften landet mit Mannschafts-Holz in `mannschaft_spiele`
  * (Quelle: GetSpielplan fuer die Spielliste, GetSpielerInfo fuer die Holz-Summenzeile).
  * Daraus ergeben sich Heim- und Auswaertsrekord (hoechstes Mannschaftsergebnis im
- * 120-Wurf-Spiel).
+ * 120-Wurf-Spiel). In die Rekorde fliessen nur die Mannschaften aus
+ * MR_REKORD_MANNSCHAFTEN ein; hoeherklassige Mannschaften des Vereins (z.B.
+ * "SG ESG Karlsruhe / 9Killer 1" und "... 2") zaehlen nicht.
  *
  * Inkrementell: ein einmal erfasstes Spiel wird nicht erneut geladen, zurueckliegende
  * Saisons werden nach vollstaendigem Durchlauf nicht mehr durchsucht (--voll bzw. die
@@ -24,6 +26,31 @@ const MR_MAX_VERSUCHE = 3;
 
 /** Einstellung (system_settings): Sportwinner-Saison-IDs, die komplett durchsucht wurden. */
 const MR_SETTING_SCAN = 'mr_scan_saisons';
+
+/**
+ * Mannschaften, die fuer Heim-/Auswaertsrekord zaehlen (Regex auf den Mannschaftsnamen
+ * laut Sportwinner). Alles andere – auch andere Mannschaften des Vereins, die hoeher
+ * spielen, z.B. "SG ESG Karlsruhe / 9Killer 1" (Landesliga) und "... 2" (Bezirksliga) –
+ * bleibt ausserhalb der Rekorde. Zum Erweitern hier einen Eintrag ergaenzen; bereits
+ * importierte Spiele muessen dafuer nicht neu geladen werden.
+ */
+const MR_REKORD_MANNSCHAFTEN = [
+    '/n[üu]{1,2}nerkiller/iu',                      // "SKV Nüünerkiller 16 Eisingen 1"
+    '/^9\s?killer\b/iu',                            // Mannschaften, die nur "9Killer ..." heissen
+    '/^SG ESG Karlsruhe\s*\/\s*9\s?Killer 3\b/iu', // "SG ESG Karlsruhe / 9Killer 3 (G)"
+];
+
+/** Zaehlt diese Mannschaft fuer die Heim-/Auswaertsrekorde? */
+function mr_zaehlt_fuer_rekord(string $mannschaft): bool
+{
+    $mannschaft = trim(html_entity_decode($mannschaft, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    foreach (MR_REKORD_MANNSCHAFTEN as $regex) {
+        if (preg_match($regex, $mannschaft)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 /* ------------------------------------------------------------------- Schema */
 
@@ -400,6 +427,8 @@ function mr_import(PDO $pdo, bool $voll = false, int $zeitbudget = 100): array
  * Saisons. Quellen: `mannschaft_spiele` (Import) und bereits gespeicherte Spielberichte
  * (`news_spielberichte`) – der hoehere Wert zaehlt.
  *
+ * Nur Mannschaften gemaess mr_zaehlt_fuer_rekord() werden beruecksichtigt.
+ *
  * @return array{heim:?array,auswaerts:?array}  je Rekord: holz, gegner, datum (Y-m-d|null),
  *         saison (Label|null), mannschaft, liga
  */
@@ -426,6 +455,9 @@ function mr_rekorde(PDO $pdo): array
               WHERE ist_120 = 1 AND holz_wir > 0"
         );
         foreach ($st as $r) {
+            if (!mr_zaehlt_fuer_rekord((string) $r['mannschaft'])) {
+                continue;
+            }
             $kandidat($r['heimspiel'] ? 'heim' : 'auswaerts', [
                 'holz'       => (int) $r['holz_wir'],
                 'gegner'     => (string) $r['gegner'],
@@ -445,7 +477,7 @@ function mr_rekorde(PDO $pdo): array
         foreach ($st as $r) {
             $wirHeim = bl_ist_unser_klub((string) $r['heim']);
             $wirGast = bl_ist_unser_klub((string) $r['gast']);
-            if ($wirHeim === $wirGast) {
+            if ($wirHeim === $wirGast || !mr_zaehlt_fuer_rekord((string) ($wirHeim ? $r['heim'] : $r['gast']))) {
                 continue;
             }
             $datum = null;

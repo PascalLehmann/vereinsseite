@@ -116,7 +116,7 @@ usort($saisonSchnitt, fn($a, $b) => ($b['schnitt'] <=> $a['schnitt']) ?: strcmp(
             <?php endforeach; ?>
         </div>
         <p style="text-align: center; color: #888; font-size: 0.85rem; margin: -15px 0 30px;">
-            Höchstes Mannschaftsergebnis im 120-Wurf-Spiel &ndash; alle Saisons
+            Höchstes Mannschaftsergebnis im 120-Wurf-Spiel &ndash; alle Saisons (ohne die höherklassigen Mannschaften)
         </p>
     <?php endif; ?>
 
