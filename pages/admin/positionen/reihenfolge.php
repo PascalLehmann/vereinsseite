@@ -4,6 +4,7 @@ if (empty($_SESSION['permissions']['admin'])) {
     die("Zugriff verweigert.");
 }
 require_once __DIR__ . '/../../../db.php';
+csrf_verify();
 
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 $dir = $_GET['dir'] ?? '';
@@ -43,7 +44,7 @@ try {
     $pdo->commit();
 } catch (Exception $e) {
     $pdo->rollBack();
-    die("Fehler beim Ändern der Reihenfolge: " . $e->getMessage());
+    die("Fehler beim Ändern der Reihenfolge: " . dbFehler($e));
 }
 
 header("Location: uebersicht.php");

@@ -23,6 +23,7 @@ if (!$kat) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
     $name = trim($_POST['name'] ?? '');
     if ($name !== '') {
         $stmt = $pdo->prepare("UPDATE galerie_kategorien SET name = ? WHERE id = ?");
@@ -42,6 +43,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
 
     <div class="content-tile" style="max-width: 500px;">
         <form method="post">
+        <?= csrf_field() ?>
             <div class="form-group">
                 <label>Name der Kategorie:</label>
                 <input type="text" name="name" class="form-control" value="<?= htmlspecialchars($kat['name']) ?>"

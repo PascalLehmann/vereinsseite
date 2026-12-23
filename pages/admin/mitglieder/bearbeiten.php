@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 // 1. ZUGRIFFSPRÜFUNG
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
@@ -46,6 +46,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
 
     <form action="aktualisieren.php" method="POST" enctype="multipart/form-data" class="content-tile"
         style="max-width: 800px;">
+        <?= csrf_field() ?>
         <input type="hidden" name="id" value="<?= $m['id'] ?>">
 
         <div style="display: flex; gap: 15px;">
@@ -74,8 +75,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
             </div>
         </div>
 
-        <div
-            style="background: #fdf8f5; border-left: 4px solid #e67e22; padding: 15px; margin-bottom: 20px; border-radius: 5px;">
+        <div class="mitglieder-vorstand-box">
             <div class="form-group" style="margin-bottom: 10px;">
                 <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
                     <input type="checkbox" name="im_vorstand" id="vorstand_check" value="1"
@@ -124,11 +124,11 @@ require_once __DIR__ . '/../../../templates/navigation.php';
             </div>
             <div class="form-group" style="flex: 1; margin-bottom: 0;">
                 <label>Spielerstatus</label>
-                <select name="ist_aktiv" class="form-control" <?= !$canEditAll ? 'disabled' : '' ?>>
-                    <option value="1" <?= (!isset($m['ist_aktiv']) || $m['ist_aktiv'] == 1) ? 'selected' : '' ?>>Aktiv
-                        (kann spielen)</option>
-                    <option value="0" <?= (isset($m['ist_aktiv']) && $m['ist_aktiv'] == 0) ? 'selected' : '' ?>>Passiv
-                    </option>
+                <?php $aktStatus = $m['status'] ?? (($m['ist_aktiv'] ?? 1) ? 'aktiv' : 'passiv'); ?>
+                <select name="status" class="form-control" <?= !$canEditAll ? 'disabled' : '' ?>>
+                    <option value="aktiv" <?= $aktStatus === 'aktiv' ? 'selected' : '' ?>>Aktiv (kann spielen)</option>
+                    <option value="passiv" <?= $aktStatus === 'passiv' ? 'selected' : '' ?>>Passiv</option>
+                    <option value="ausgeschieden" <?= $aktStatus === 'ausgeschieden' ? 'selected' : '' ?>>Ausgeschieden (nicht mehr wählbar)</option>
                 </select>
             </div>
             <div class="form-group" style="flex: 1; margin-bottom: 0;">

@@ -67,15 +67,24 @@ require_once __DIR__ . '/../../templates/navigation.php';
 
     <?php
     // --- STATISTIK BEREICH ---
-    if ($canGegnerAnalyse):
+    $canBestleistungen = $isAdmin || !empty($perms['mitglieder_bestleistungen']);
+    if ($canGegnerAnalyse || $canBestleistungen):
         ?>
         <div class="dashboard-section">
             <h3>Statistik</h3>
             <div class="dashboard-grid">
-                <a href="gegner/import_sportwinner.php" class="dashboard-tile" style="border-color: #3498db;">
-                    <i class="fas fa-chart-bar" style="color: #3498db;"></i>
-                    <span>Gegner-Analyse</span>
-                </a>
+                <?php if ($canGegnerAnalyse): ?>
+                    <a href="gegner/import_sportwinner.php" class="dashboard-tile" style="border-color: #3498db;">
+                        <i class="fas fa-chart-bar" style="color: #3498db;"></i>
+                        <span>Gegner-Analyse</span>
+                    </a>
+                <?php endif; ?>
+                <?php if ($canBestleistungen): ?>
+                    <a href="mitglieder/bestenliste_import.php" class="dashboard-tile" style="border-color: #f1c40f;">
+                        <i class="fas fa-trophy" style="color: #f1c40f;"></i>
+                        <span>Bestenlisten-Import</span>
+                    </a>
+                <?php endif; ?>
             </div>
         </div>
     <?php endif; ?>
@@ -99,6 +108,10 @@ require_once __DIR__ . '/../../templates/navigation.php';
                         <i class="fas fa-shield-alt"></i>
                         <span>Gegner verwalten</span>
                     </a>
+                    <a href="saisons/uebersicht.php" class="dashboard-tile">
+                        <i class="fas fa-calendar-week"></i>
+                        <span>Saisons verwalten</span>
+                    </a>
                 <?php endif; ?>
                 <?php if ($canGalerieKat): ?>
                     <a href="galerie_kategorien/uebersicht.php" class="dashboard-tile">
@@ -112,8 +125,8 @@ require_once __DIR__ . '/../../templates/navigation.php';
                         <span>Positionen verwalten</span>
                     </a>
                     <a href="tabelle_config.php" class="dashboard-tile">
-                        <i class="fas fa-table"></i>
-                        <span>Tabelle einstellen</span>
+                        <i class="fas fa-cogs"></i>
+                        <span>System-Einstellungen</span>
                     </a>
                     <a href="rollen/uebersicht.php" class="dashboard-tile">
                         <i class="fas fa-user-shield"></i>

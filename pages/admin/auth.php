@@ -12,6 +12,19 @@ if ($_SERVER["REQUEST_METHOD"] !== "POST") {
 // 3. Datenbankverbindung laden (Pfad geht 2 Ebenen hoch ins Root)
 require_once __DIR__ . '/../../db.php';
 
+// 3b. CSRF-Schutz
+csrf_verify();
+
+// 3c. Einfacher Brute-Force-Schutz: max. 8 Fehlversuche / 15 Min pro Session, danach Sperre
+$_SESSION['login_versuche'] = array_values(array_filter(
+    $_SESSION['login_versuche'] ?? [],
+    fn($ts) => $ts > time() - 900
+));
+if (count($_SESSION['login_versuche']) >= 8) {
+    header('Location: login.php?error=locked');
+    exit;
+}
+
 // 4. Eingaben holen und säubern
 $username = trim($_POST['username'] ?? '');
 $password = $_POST['password'] ?? '';
@@ -117,7 +130,8 @@ if ($user && password_verify($password, $user['password_hash'])) {
         }
     } catch (PDOException $e) {
         // Fängt den Fehler ab, falls Spalten in der Datenbank fehlen!
-        die("<div style='color:red; padding:20px; font-family:sans-serif;'><h3>Datenbank-Fehler beim Login!</h3><p>Du hast sehr wahrscheinlich vergessen, die neuen Berechtigungs-Spalten in phpMyAdmin anzulegen.</p><p><b>Systemmeldung:</b> " . $e->getMessage() . "</p></div>");
+        error_log('Login/Rollen laden: ' . $e->getMessage());
+        die("<div style='color:red; padding:20px; font-family:sans-serif;'><h3>Datenbank-Fehler beim Login!</h3><p>Die Berechtigungen konnten nicht geladen werden. Vermutlich fehlen Spalten in der Tabelle <code>roles</code>. Details stehen im Server-Log.</p></div>");
     }
 
     // --- SCHRITT C: Session befüllen (Login erfolgreich) ---
@@ -127,6 +141,7 @@ if ($user && password_verify($password, $user['password_hash'])) {
     $_SESSION['username'] = $user['username'];
     $_SESSION['roles'] = $roles; // Hier liegt jetzt das Array mit allen Rechten!
     $_SESSION['permissions'] = $permissions; // NEU: Hier liegen die genauen Checkbox-Rechte
+    unset($_SESSION['login_versuche']);
 
     // Weiterleitung ins Kontrollzentrum
     header("Location: dashboard.php");
@@ -134,7 +149,8 @@ if ($user && password_verify($password, $user['password_hash'])) {
 
 } else {
     // Login fehlgeschlagen (Falscher User oder falsches Passwort)
-    // Wir leiten zurück und hängen einen Fehler-Code an die URL an
+    $_SESSION['login_versuche'][] = time();
+    usleep(400000); // kleine Verzögerung gegen schnelles Durchprobieren
     header("Location: login.php?error=1");
     exit;
 }

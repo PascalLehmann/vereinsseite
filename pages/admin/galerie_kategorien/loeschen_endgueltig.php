@@ -6,6 +6,7 @@ if (empty($perms['galerie_kat_delete_hard'])) {
 }
 
 require_once __DIR__ . '/../../../db.php';
+csrf_verify();
 
 $id = $_GET['id'] ?? 0;
 if ($id) {
@@ -23,7 +24,7 @@ if ($id) {
         $pdo->commit();
     } catch (PDOException $e) {
         $pdo->rollBack();
-        die("Fehler beim endgültigen Löschen der Kategorie: " . $e->getMessage());
+        die("Fehler beim endgültigen Löschen der Kategorie: " . dbFehler($e));
     }
 }
 header("Location: uebersicht.php");

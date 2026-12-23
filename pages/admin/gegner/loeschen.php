@@ -12,6 +12,7 @@ if (!in_array('admin', $roles) && !in_array('autor', $roles)) {
 }
 
 require_once __DIR__ . '/../../../db.php';
+csrf_verify();
 
 if (isset($_GET['id'])) {
     $stmt = $pdo->prepare("DELETE FROM gegner WHERE id = ?");

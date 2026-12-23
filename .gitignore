@@ -1,1 +1,10 @@
 db.php
+/db/dump.sql
+/docker/
+/docker-compose.yml
+/SETUP.local.md
+
+# Nutzerdaten: Uploads und Mitgliederfotos gehoeren nicht in ein oeffentliches Repository
+/uploads/
+/assets/img/mitglieder/*
+!/assets/img/mitglieder/default-user.png

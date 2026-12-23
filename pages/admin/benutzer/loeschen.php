@@ -9,6 +9,7 @@ if (empty($_SESSION['permissions']['admin']) && !in_array('admin', $_SESSION['ro
 }
 
 require_once __DIR__ . '/../../../db.php';
+csrf_verify();
 
 $id = $_GET['id'] ?? 0;
 

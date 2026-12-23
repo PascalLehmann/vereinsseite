@@ -4,6 +4,7 @@ if (empty($_SESSION['permissions']['admin'])) {
     die("Zugriff verweigert.");
 }
 require_once __DIR__ . '/../../../db.php';
+csrf_verify();
 
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 
@@ -20,7 +21,7 @@ if ($id) {
         $count = $stmt_check->fetchColumn();
 
         if ($count > 0) {
-            $_SESSION['flash_error'] = "Position '" . htmlspecialchars($position_name) . "' kann nicht gelöscht werden, da sie noch von $count Mitglied(ern) verwendet wird. Bitte weise diesen Mitgliedern zuerst eine andere Rolle zu.";
+            $_SESSION['flash_error'] = "Position '" . $position_name . "' kann nicht gelöscht werden, da sie noch von $count Mitglied(ern) verwendet wird. Bitte weise diesen Mitgliedern zuerst eine andere Rolle zu.";
             header("Location: uebersicht.php");
             exit;
         } else {

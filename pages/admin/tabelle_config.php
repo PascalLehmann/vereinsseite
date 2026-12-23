@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 // 1. ZUGRIFFSPRÜFUNG
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
@@ -21,52 +21,33 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS system_settings (
     setting_value VARCHAR(255)
 )");
 
-// Hilfsfunktion für die API-Kommunikation
-function fetchSportwinnerAPI($params)
-{
-    $apiUrl = 'https://blbk.sportwinner.de/php/blbk/service.php';
-    $options = [
-        'http' => [
-            'method' => 'POST',
-            'header' => "Content-type: application/x-www-form-urlencoded\r\n" .
-                "Accept: application/json, text/javascript, */*; q=0.01\r\n" .
-                "X-Requested-With: XMLHttpRequest\r\n" .
-                "Referer: https://blbk.sportwinner.de/\r\n" .
-                "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\r\n",
-            'content' => http_build_query($params)
-        ],
-        'ssl' => [
-            'verify_peer' => false,
-            'verify_peer_name' => false
-        ]
-    ];
-    $context = stream_context_create($options);
-    $json = @file_get_contents($apiUrl, false, $context);
-    return $json ? json_decode($json, true) : [];
-}
+require_once __DIR__ . '/../../sportwinner_helper.php'; // fetchSportwinnerAPI
 
 $success = '';
 $error = '';
 
 // Speichern der Liga
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_tabelle'])) {
+    csrf_verify();
     $saison_id = $_POST['saison_id'] ?? '';
     $liga_id = $_POST['liga_id'] ?? '';
+    $liveview_active = $_POST['liveview_active'] ?? '1';
 
     if (!empty($saison_id) && !empty($liga_id)) {
-        $stmt = $pdo->prepare("REPLACE INTO system_settings (setting_key, setting_value) VALUES ('sportwinner_saison_id', ?), ('sportwinner_liga_id', ?)");
-        $stmt->execute([$saison_id, $liga_id]);
-        $success = "Tabelle erfolgreich konfiguriert!";
+        $stmt = $pdo->prepare("REPLACE INTO system_settings (setting_key, setting_value) VALUES ('sportwinner_saison_id', ?), ('sportwinner_liga_id', ?), ('liveview_active', ?)");
+        $stmt->execute([$saison_id, $liga_id, $liveview_active]);
+        $success = "Einstellungen erfolgreich gespeichert!";
     } else {
         $error = "Bitte wähle Saison und Liga aus.";
     }
 }
 
 // Aktuelle Werte aus der Datenbank laden
-$stmt = $pdo->query("SELECT setting_key, setting_value FROM system_settings WHERE setting_key IN ('sportwinner_saison_id', 'sportwinner_liga_id')");
+$stmt = $pdo->query("SELECT setting_key, setting_value FROM system_settings WHERE setting_key IN ('sportwinner_saison_id', 'sportwinner_liga_id', 'liveview_active')");
 $settings = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
 $saved_saison_id = $settings['sportwinner_saison_id'] ?? '';
 $saved_liga_id = $settings['sportwinner_liga_id'] ?? '';
+$saved_liveview_active = $settings['liveview_active'] ?? '1';
 
 // Für das Formular: Wenn eine Saison gewechselt wird, diese nehmen, sonst die gespeicherte
 $current_saison_id = $_GET['saison_id'] ?? $_POST['saison_id'] ?? $saved_saison_id;
@@ -87,13 +68,13 @@ if ($current_saison_id) {
     ]);
 }
 
-$pageTitle = "Tabelle konfigurieren";
+$pageTitle = "System-Einstellungen";
 require_once __DIR__ . '/../../templates/header.php';
 require_once __DIR__ . '/../../templates/navigation.php';
 ?>
 
 <main class="content">
-    <h2>Aktuelle Tabelle Konfigurieren</h2>
+    <h2>System- & Tabellen-Einstellungen</h2>
     <div class="action-bar"><a href="dashboard.php" class="btn btn-secondary">&larr; Zurück zum Dashboard</a></div>
 
     <div class="content-tile" style="max-width: 800px;">
@@ -109,10 +90,11 @@ require_once __DIR__ . '/../../templates/navigation.php';
             </div>
         <?php endif; ?>
 
-        <p style="margin-bottom: 20px;">Wähle hier die Liga aus, die auf der Webseite auf der Seite "Tabelle" angezeigt
-            werden soll.</p>
-
         <form method="POST">
+        <?= csrf_field() ?>
+            <h3 style="margin-bottom: 15px; color: var(--sidebar-color); border-bottom: 2px solid #eee; padding-bottom: 10px;">Sportwinner Tabelle</h3>
+            <p style="margin-bottom: 20px;">Wähle hier die Liga aus, die auf der Webseite angezeigt werden soll.</p>
+
             <div style="display: flex; gap: 15px; margin-bottom: 15px;">
                 <div class="form-group" style="flex: 1;">
                     <label>Saison:</label>
@@ -138,9 +120,20 @@ require_once __DIR__ . '/../../templates/navigation.php';
                     </select>
                 </div>
             </div>
+
+            <h3 style="margin-top: 30px; margin-bottom: 15px; color: var(--sidebar-color); border-bottom: 2px solid #eee; padding-bottom: 10px;">Modul-Steuerung</h3>
+            <p style="margin-bottom: 20px;">Hier kannst du globale Funktionen der Webseite aktivieren oder deaktivieren.</p>
+            
+            <div class="form-group" style="margin-bottom: 25px;">
+                <label>Liveview Status:</label>
+                <select name="liveview_active" class="form-control">
+                    <option value="1" <?= $saved_liveview_active == '1' ? 'selected' : '' ?>>🟢 Aktiviert (Normale Funktion an Spieltagen)</option>
+                    <option value="0" <?= $saved_liveview_active == '0' ? 'selected' : '' ?>>🔴 Deaktiviert (Wird überall ausgeblendet)</option>
+                </select>
+            </div>
+
             <button type="submit" name="save_tabelle" class="btn btn-primary"
-                style="width: 100%; padding: 12px; font-size: 1.1rem;"><i class="fa-solid fa-save"></i> Tabelle
-                speichern</button>
+                style="width: 100%; padding: 12px; font-size: 1.1rem;"><i class="fa-solid fa-save"></i> Einstellungen speichern</button>
         </form>
     </div>
 </main>

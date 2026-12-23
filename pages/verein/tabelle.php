@@ -1,43 +1,10 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 require_once __DIR__ . '/../../db.php';
-
-// Hilfsfunktionen für Sportwinner
-function fetchSportwinnerAPI($params)
-{
-    $apiUrl = 'https://blbk.sportwinner.de/php/blbk/service.php';
-    $options = [
-        'http' => [
-            'method' => 'POST',
-            'header' => "Content-type: application/x-www-form-urlencoded\r\n" .
-                "Accept: application/json, text/javascript, */*; q=0.01\r\n" .
-                "X-Requested-With: XMLHttpRequest\r\n" .
-                "Referer: https://blbk.sportwinner.de/\r\n" .
-                "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\r\n",
-            'content' => http_build_query($params)
-        ],
-        'ssl' => [
-            'verify_peer' => false,
-            'verify_peer_name' => false
-        ]
-    ];
-    $context = stream_context_create($options);
-    $json = @file_get_contents($apiUrl, false, $context);
-    return $json ? json_decode($json, true) : [];
-}
-
-function cleanSportwinnerHtml($html)
-{
-    if (empty($html))
-        return '';
-    $cleaned = preg_replace('/<div[^>]*class="[^"]*float-right[^"]*"[^>]*>.*?<\/div>/is', '', $html);
-    $text = strip_tags($cleaned);
-    $text = str_replace(['&nbsp;', '&#160;', "\xC2\xA0"], ' ', $text);
-    return trim(preg_replace('/\s+/', ' ', $text));
-}
+require_once __DIR__ . '/../../sportwinner_helper.php'; // fetchSportwinnerAPI / fetchSportwinnerCached / cleanSportwinnerHtml
 
 // Lade die Einstellungen aus der Datenbank
 $saison_id = '';
@@ -53,7 +20,7 @@ try {
 
 $tabelleData = [];
 if ($saison_id && $liga_id) {
-    $tabelleData = fetchSportwinnerAPI([
+    $tabelleData = fetchSportwinnerCached([
         'command' => 'GetTabelle',
         'id_saison' => $saison_id,
         'id_liga' => $liga_id,
@@ -110,7 +77,7 @@ require_once __DIR__ . '/../../templates/navigation.php';
                             $mp = $mp_plus . ' - ' . $mp_minus;
 
                             // Highlight für den eigenen Verein
-                            $isEigene = (stripos($mannschaft, 'Eisingen') !== false || stripos($mannschaft, 'Nüünerkiller') !== false);
+                            $isEigene = swIstEigeneMannschaft($mannschaft);
                             ?>
                             <tr
                                 style="<?= $isEigene ? 'background-color: rgba(230, 126, 34, 0.15); font-weight: bold; color: var(--sidebar-color);' : '' ?>">
@@ -123,6 +90,10 @@ require_once __DIR__ . '/../../templates/navigation.php';
                         <?php endforeach; ?>
                     </tbody>
                 </table>
+                <p style="margin-top: 15px; font-size: 0.8rem; color: #888; text-align: right;">
+                    Daten bereitgestellt von <a href="https://blbk.sportwinner.de/" target="_blank"
+                        rel="noopener noreferrer" style="color: #888; text-decoration: underline;">Sportwinner <i class="fas fa-external-link-alt" style="font-size: 0.7rem; margin-left: 3px;"></i></a>
+                </p>
             </div>
         <?php endif; ?>
     </div>

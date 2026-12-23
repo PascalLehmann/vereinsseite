@@ -11,6 +11,7 @@ if (empty($perms['news_delete_hard'])) {
     die("Zugriff verweigert: Du benötigst das Recht, News endgültig zu löschen.");
 }
 require_once __DIR__ . '/../../../db.php';
+csrf_verify();
 $id = $_GET['id'] ?? 0;
 if ($id) {
     // Zuerst dazugehörige Bilder auf dem Server löschen

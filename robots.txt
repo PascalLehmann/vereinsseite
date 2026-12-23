@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /pages/admin/
+Disallow: /db/
+Disallow: /assets/vendor/
+
+Sitemap: https://skv9killer.de/sitemap.xml

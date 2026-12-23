@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
     header("Location: ../login.php");
@@ -26,6 +26,7 @@ $error = '';
 $success = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
     $password = $_POST['password'] ?? '';
     $rollen = $_POST['rollen'] ?? [];
 
@@ -48,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $success = "Änderungen gespeichert!";
     } catch (PDOException $e) {
         $pdo->rollBack();
-        $error = "Fehler beim Speichern: " . $e->getMessage();
+        $error = "Fehler beim Speichern: " . dbFehler($e);
     }
 }
 
@@ -80,6 +81,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
         <?php endif; ?>
 
         <form method="post" style="max-width: 400px;">
+        <?= csrf_field() ?>
             <div class="form-group">
                 <label>Neues Passwort (leer lassen für keine Änderung):</label>
                 <input type="password" name="password" class="form-control" autocomplete="new-password">

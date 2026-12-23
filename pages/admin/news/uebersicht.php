@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 // 1. ZUGRIFFSPRÜFUNG (RBAC - Wie ein #ifdef)
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
@@ -82,11 +82,11 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                         }
                         if ($row['is_deleted']) { // Nur wer endgültig löschen darf, darf auch wiederherstellen
                             if ($canNewsDeleteHard) {
-                                echo "<a href='wiederherstellen.php?id=" . $row['id'] . "' class='action-link' title='Wiederherstellen' style='color: #2ecc71;'><i class='fas fa-undo'></i></a>";
-                                echo "<a href='loeschen_endgueltig.php?id=" . $row['id'] . "' class='delete-link' title='Endgültig löschen' onclick='return confirm(\"Soll diese News wirklich ENDGÜLTIG gelöscht werden?\");'><i class='fas fa-trash-alt'></i></a>";
+                                echo "<a href='wiederherstellen.php?id=" . (int) $row['id'] . "&" . csrf_query() . "' class='action-link' title='Wiederherstellen' style='color: #2ecc71;'><i class='fas fa-undo'></i></a>";
+                                echo "<a href='loeschen_endgueltig.php?id=" . (int) $row['id'] . "&" . csrf_query() . "' class='delete-link' title='Endgültig löschen' onclick='return confirm(\"Soll diese News wirklich ENDGÜLTIG gelöscht werden?\");'><i class='fas fa-trash-alt'></i></a>";
                             }
                         } elseif (!$row['is_deleted'] && $canNewsDelete) {
-                            echo "<a href='loeschen.php?id=" . $row['id'] . "' class='delete-link' title='Verstecken / Löschen' onclick='return confirm(\"Wirklich löschen? (Wird für normale User unsichtbar)\");'><i class='fas fa-trash'></i></a>";
+                            echo "<a href='loeschen.php?id=" . (int) $row['id'] . "&" . csrf_query() . "' class='delete-link' title='Verstecken / Löschen' onclick='return confirm(\"Wirklich löschen? (Wird für normale User unsichtbar)\");'><i class='fas fa-trash'></i></a>";
                         }
                         echo "</td>";
                         echo "</tr>";
@@ -95,7 +95,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                     echo "<tr><td colspan='6' style='text-align: center;'>Keine News vorhanden.</td></tr>";
                 }
             } catch (PDOException $e) {
-                echo "<tr><td colspan='6' class='alert-error'>Datenbank-Fehler: " . $e->getMessage() . "</td></tr>";
+                echo "<tr><td colspan='6' class='alert-error'>Datenbank-Fehler: " . dbFehler($e) . "</td></tr>";
             }
             ?>
         </tbody>

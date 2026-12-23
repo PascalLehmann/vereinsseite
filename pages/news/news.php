@@ -2,7 +2,7 @@
 session_start();
 // Fehlerberichterstattung für die Entwicklung
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 // 1. DATENBANK EINBINDEN (2 Ebenen nach oben ins Hauptverzeichnis)
 require_once __DIR__ . '/../../db.php';
@@ -61,7 +61,7 @@ require_once __DIR__ . '/../../templates/navigation.php';
                     echo "<div class='news-thumb'>";
                     if ($erstes_bild) {
                         // Wenn ein Bild existiert
-                        echo "<img src='" . htmlspecialchars($erstes_bild) . "' alt='News Thumbnail' loading='lazy'>";
+                        echo "<img src='" . htmlspecialchars($erstes_bild) . "' alt='Vorschaubild zur News' width='400' height='250' loading='lazy'>";
                     } else {
                         // Fallback: FontAwesome Icon, wenn kein Bild hochgeladen wurde
                         echo "<i class='fas fa-newspaper'></i>";
@@ -77,9 +77,10 @@ require_once __DIR__ . '/../../templates/navigation.php';
                     $datum = date('d.m.Y', strtotime($news['erstellt_am']));
                     echo "<small style='color: #6b7280; display: block; margin-bottom: 10px;'><i class='fas fa-user'></i> " . $autor . " &nbsp;|&nbsp; <i class='fas fa-calendar-alt'></i> " . $datum . "</small>";
 
-                    // HTML vom CKEditor strippen (entfernen) und Zeilenumbrüche löschen
-                    $clean_text = strip_tags($news['inhalt']);
-                    $clean_text = str_replace(["\r", "\n"], ' ', $clean_text);
+                    // HTML vom CKEditor strippen + HTML-Entities (&uuml; etc.) auflösen + Zeilenumbrüche löschen
+                    $clean_text = html_entity_decode(strip_tags($news['inhalt']), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    $clean_text = preg_replace('/\s+/', ' ', $clean_text);
+                    $clean_text = trim($clean_text);
 
                     // Ausgabe des gekürzten Textes (CSS white-space: nowrap übernimmt das "... " am Ende)
                     echo "<div class='news-excerpt'>" . htmlspecialchars($clean_text) . "</div>";
@@ -122,7 +123,8 @@ require_once __DIR__ . '/../../templates/navigation.php';
             }
 
         } catch (PDOException $e) {
-            echo "<div class='content-tile alert-error'>Fehler beim Laden der News: " . $e->getMessage() . "</div>";
+            error_log('News-Liste: ' . $e->getMessage());
+            echo "<div class='content-tile alert-error'>Die News können gerade nicht geladen werden.</div>";
         }
         ?>
     </div>

@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
     header("Location: ../login.php");
@@ -20,6 +20,7 @@ if (!$canGalerieUpload && !$canGalerieDelete && !$canGalerieDeleteHard && !$canG
 }
 
 require_once __DIR__ . '/../../../db.php';
+require_once __DIR__ . '/../../../bild_helper.php';
 require_once __DIR__ . '/../../../templates/header.php';
 require_once __DIR__ . '/../../../templates/navigation.php';
 ?>
@@ -74,7 +75,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                     echo "<a href='kategorie_details.php?id=0' style='text-decoration:none; color:inherit;'>";
                     echo "<div class='content-tile' style='width:250px; padding:10px; text-align:center; transition:transform 0.3s; margin-bottom:0;'>";
                     if ($uncatCover) {
-                        echo "<img src='" . htmlspecialchars($uncatCover) . "' style='width:100%; height:150px; object-fit:cover; border-radius:6px; margin-bottom:10px;'>";
+                        echo "<img src='" . htmlspecialchars(galerieThumb($uncatCover)) . "' loading='lazy' width='250' height='150' alt='Vorschaubild' style='width:100%; height:150px; object-fit:cover; border-radius:6px; margin-bottom:10px;'>";
                     } else {
                         echo "<div style='width:100%; height:150px; background:#eee; border-radius:6px; margin-bottom:10px; display:flex; align-items:center; justify-content:center; color:#999;'><i class='fas fa-folder-open fa-3x'></i></div>";
                     }
@@ -93,7 +94,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                         echo "<a href='kategorie_details.php?id=" . $kat['id'] . "' style='text-decoration:none; color:inherit;'>";
                         echo "<div class='content-tile' style='width:250px; padding:10px; text-align:center; transition:transform 0.3s; margin-bottom:0;'>";
                         if ($kat['cover_bild']) {
-                            echo "<img src='" . htmlspecialchars($kat['cover_bild']) . "' style='width:100%; height:150px; object-fit:cover; border-radius:6px; margin-bottom:10px;'>";
+                            echo "<img src='" . htmlspecialchars(galerieThumb($kat['cover_bild'])) . "' loading='lazy' width='250' height='150' alt='Vorschaubild' style='width:100%; height:150px; object-fit:cover; border-radius:6px; margin-bottom:10px;'>";
                         } else {
                             echo "<div style='width:100%; height:150px; background:#eee; border-radius:6px; margin-bottom:10px; display:flex; align-items:center; justify-content:center; color:#999;'><i class='fas fa-folder-open fa-3x'></i></div>";
                         }
@@ -109,7 +110,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                     echo "<p>Bisher sind keine Kategorien angelegt.</p>";
                 }
             } catch (PDOException $e) {
-                echo "<p class='alert-error'>Datenbank-Fehler: " . $e->getMessage() . "</p>";
+                echo "<p class='alert-error'>Datenbank-Fehler: " . dbFehler($e) . "</p>";
             }
             ?>
         </div>

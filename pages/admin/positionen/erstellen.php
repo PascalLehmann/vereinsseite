@@ -7,6 +7,7 @@ if (empty($_SESSION['permissions']['admin'])) {
 require_once __DIR__ . '/../../../db.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
     $name = trim($_POST['name'] ?? '');
     if ($name !== '') {
         $max_order = $pdo->query("SELECT MAX(sort_order) FROM vorstand_positionen")->fetchColumn();
@@ -31,6 +32,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
 
     <div class="content-tile" style="max-width: 500px;">
         <form method="post">
+        <?= csrf_field() ?>
             <div class="form-group">
                 <label>Name der Position:</label>
                 <input type="text" name="name" class="form-control" required placeholder="z.B. Beisitzer">

@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
     header("Location: ../login.php");
@@ -21,6 +21,7 @@ if (!$canGalerieUpload && !$canGalerieDelete && !$canGalerieDeleteHard && !$canG
 }
 
 require_once __DIR__ . '/../../../db.php';
+require_once __DIR__ . '/../../../bild_helper.php';
 
 $kategorieId = isset($_GET['id']) ? (int) $_GET['id'] : 0;
 $kategorieName = "Ohne Kategorie";
@@ -73,15 +74,15 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                 foreach ($bilder as $b) {
                     $opacity = $b['is_deleted'] ? 'opacity: 0.4; filter: grayscale(100%);' : '';
                     echo "<div style='position:relative; display:inline-block;'>";
-                    echo "<img src='" . htmlspecialchars($b['bild_pfad']) . "' style='width:200px; height:150px; border-radius:8px; object-fit:cover; box-shadow: 0 4px 6px rgba(0,0,0,0.1); " . $opacity . "'>";
+                    echo "<img src='" . htmlspecialchars(galerieThumb($b['bild_pfad'])) . "' loading='lazy' width='200' height='150' alt='Galeriebild' style='width:200px; height:150px; border-radius:8px; object-fit:cover; box-shadow: 0 4px 6px rgba(0,0,0,0.1); " . $opacity . "'>";
 
                     if ($b['is_deleted']) { // Nur wer endgültig löschen darf, darf auch wiederherstellen
                         if ($canGalerieDeleteHard) {
-                            echo "<a href='wiederherstellen.php?id=" . $b['id'] . "&return_kat=" . $kategorieId . "' style='position:absolute; top:5px; right:45px; background:#2ecc71; color:white; padding:8px; border-radius:50%; display:flex; align-items:center; justify-content:center; text-decoration:none; box-shadow: 0 2px 4px rgba(0,0,0,0.2);' title='Wiederherstellen'><i class='fas fa-undo'></i></a>";
-                            echo "<a href='loeschen_endgueltig.php?id=" . $b['id'] . "&return_kat=" . $kategorieId . "' style='position:absolute; top:5px; right:5px; background:#c0392b; color:white; padding:8px; border-radius:50%; display:flex; align-items:center; justify-content:center; text-decoration:none; box-shadow: 0 2px 4px rgba(0,0,0,0.2);' title='Endgültig Löschen' onclick='return confirm(\"Bild wirklich ENDGÜLTIG vom Server löschen?\");'><i class='fas fa-trash-alt'></i></a>";
+                            echo "<a href='wiederherstellen.php?id=" . (int) $b['id'] . "&return_kat=" . $kategorieId . "&" . csrf_query() . "' style='position:absolute; top:5px; right:45px; background:#2ecc71; color:white; padding:8px; border-radius:50%; display:flex; align-items:center; justify-content:center; text-decoration:none; box-shadow: 0 2px 4px rgba(0,0,0,0.2);' title='Wiederherstellen'><i class='fas fa-undo'></i></a>";
+                            echo "<a href='loeschen_endgueltig.php?id=" . (int) $b['id'] . "&return_kat=" . $kategorieId . "&" . csrf_query() . "' style='position:absolute; top:5px; right:5px; background:#c0392b; color:white; padding:8px; border-radius:50%; display:flex; align-items:center; justify-content:center; text-decoration:none; box-shadow: 0 2px 4px rgba(0,0,0,0.2);' title='Endgültig Löschen' onclick='return confirm(\"Bild wirklich ENDGÜLTIG vom Server löschen?\");'><i class='fas fa-trash-alt'></i></a>";
                         }
                     } else if (!$b['is_deleted'] && $canGalerieDelete) {
-                        echo "<a href='loeschen.php?id=" . $b['id'] . "&return_kat=" . $kategorieId . "' style='position:absolute; top:5px; right:5px; background:#e74c3c; color:white; padding:8px; border-radius:50%; display:flex; align-items:center; justify-content:center; text-decoration:none; box-shadow: 0 2px 4px rgba(0,0,0,0.2);' title='Verstecken/Löschen' onclick='return confirm(\"Bild aus der Galerie entfernen?\");'><i class='fas fa-trash'></i></a>";
+                        echo "<a href='loeschen.php?id=" . (int) $b['id'] . "&return_kat=" . $kategorieId . "&" . csrf_query() . "' style='position:absolute; top:5px; right:5px; background:#e74c3c; color:white; padding:8px; border-radius:50%; display:flex; align-items:center; justify-content:center; text-decoration:none; box-shadow: 0 2px 4px rgba(0,0,0,0.2);' title='Verstecken/Löschen' onclick='return confirm(\"Bild aus der Galerie entfernen?\");'><i class='fas fa-trash'></i></a>";
                     } else {
                         // User ohne Löschrechte sehen keine Buttons
                     }

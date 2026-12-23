@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
     header("Location: ../login.php");
@@ -62,14 +62,14 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                     echo "<td>";
                     if (!empty($kat['is_deleted'])) { // Nur wer endgültig löschen darf, darf auch wiederherstellen
                         if ($canKatDeleteHard) {
-                            echo "<a href='wiederherstellen.php?id=" . $kat['id'] . "' class='action-link' title='Wiederherstellen' style='color: #2ecc71;'><i class='fas fa-undo'></i></a>";
-                            echo "<a href='loeschen_endgueltig.php?id=" . $kat['id'] . "' class='delete-link' title='Endgültig löschen' onclick='return confirm(\"Kategorie ENDGÜLTIG löschen? Zugehörige Bilder werden nicht gelöscht, aber die Zuordnung geht verloren.\");'><i class='fas fa-trash-alt'></i></a>";
+                            echo "<a href='wiederherstellen.php?id=" . (int) $kat['id'] . "&" . csrf_query() . "' class='action-link' title='Wiederherstellen' style='color: #2ecc71;'><i class='fas fa-undo'></i></a>";
+                            echo "<a href='loeschen_endgueltig.php?id=" . (int) $kat['id'] . "&" . csrf_query() . "' class='delete-link' title='Endgültig löschen' onclick='return confirm(\"Kategorie ENDGÜLTIG löschen? Zugehörige Bilder werden nicht gelöscht, aber die Zuordnung geht verloren.\");'><i class='fas fa-trash-alt'></i></a>";
                         }
                     } else {
                         if ($canKatCreate)
                             echo "<a href='bearbeiten.php?id=" . $kat['id'] . "' class='action-link' title='Bearbeiten'><i class='fas fa-edit'></i></a>";
                         if ($canKatDelete)
-                            echo "<a href='loeschen.php?id=" . $kat['id'] . "' class='delete-link' title='Verstecken' onclick='return confirm(\"Kategorie verstecken? Sie wird auf der Webseite nicht mehr angezeigt.\");'><i class='fas fa-trash'></i></a>";
+                            echo "<a href='loeschen.php?id=" . (int) $kat['id'] . "&" . csrf_query() . "' class='delete-link' title='Verstecken' onclick='return confirm(\"Kategorie verstecken? Sie wird auf der Webseite nicht mehr angezeigt.\");'><i class='fas fa-trash'></i></a>";
                     }
                     echo "</td>";
                     echo "</tr>";
@@ -79,7 +79,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                 echo "<p>Bisher sind keine Kategorien angelegt.</p>";
             }
         } catch (PDOException $e) {
-            echo "Fehler: " . $e->getMessage();
+            echo "Fehler: " . dbFehler($e);
         }
         ?>
     </div>

@@ -13,6 +13,7 @@ if (!$canGalerieDelete) {
     die("Zugriff verweigert. Du benötigst das Recht, Bilder zu löschen.");
 }
 require_once __DIR__ . '/../../../db.php';
+csrf_verify();
 
 $id = $_GET['id'] ?? 0;
 $return_kat = isset($_GET['return_kat']) ? (int) $_GET['return_kat'] : -1;

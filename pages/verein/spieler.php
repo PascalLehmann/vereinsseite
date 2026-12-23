@@ -2,16 +2,35 @@
 session_start();
 // Fehlerberichterstattung für die Entwicklung
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 // 1. DATENBANK EINBINDEN (2 Ebenen nach oben ins Hauptverzeichnis)
 require_once __DIR__ . '/../../db.php';
+require_once __DIR__ . '/../../saison_helper.php';
+require_once __DIR__ . '/../../saison_bestenliste_helper.php';
 
 // 2. LAYOUT EINBINDEN
 require_once __DIR__ . '/../../templates/header.php';
 require_once __DIR__ . '/../../templates/navigation.php';
 
-$mitglieder = $pdo->query("SELECT * FROM mitglieder ORDER BY nachname ASC")->fetchAll();
+$mitglieder = $pdo->query("SELECT * FROM mitglieder WHERE status <> 'ausgeschieden' ORDER BY nachname ASC")->fetchAll();
+
+// Saison-Statistik der aktuellen Saison (120-Wurf-Ligaspiele) aus der
+// automatischen Sportwinner-Bestenliste – einmalig geladen, kein N+1.
+$aktSaisonId = getAktuelleSaisonId($pdo);
+$aktSaisonLabel = getSaisonLabel($pdo, $aktSaisonId);
+$saisonStats = [];
+if ($aktSaisonLabel) {
+    foreach (getSaisonBestenliste($pdo, $aktSaisonLabel)['rows'] as $r) {
+        if (!empty($r['mitglied_id'])) {
+            $saisonStats[(int) $r['mitglied_id']] = [
+                'schnitt' => number_format((float) $r['schnitt'], 2, ',', '.'),
+                'best'    => (int) $r['best'],
+                'spiele'  => (int) $r['spiele'],
+            ];
+        }
+    }
+}
 ?>
 
 
@@ -31,16 +50,17 @@ $mitglieder = $pdo->query("SELECT * FROM mitglieder ORDER BY nachname ASC")->fet
                             </div>
                         <?php endif; ?>
 
-                        <?php if (isset($m['ist_aktiv']) && $m['ist_aktiv'] == 0): ?>
+                        <?php $mStatus = $m['status'] ?? (($m['ist_aktiv'] ?? 1) ? 'aktiv' : 'passiv'); ?>
+                        <?php if ($mStatus === 'passiv'): ?>
                             <div
                                 style="position: absolute; top: 10px; left: 10px; background: #e74c3c; color: white; padding: 5px 10px; border-radius: 10px; font-size: 0.7rem; font-weight: bold; z-index: 10;">
                                 PASSIV
                             </div>
                         <?php endif; ?>
 
-                        <!-- Externe URL für das Hintergrundbild (wie gewünscht) -->
+                        <!-- Lokal gehostetes Hintergrundbild (kein Drittanbieter/DSGVO) -->
                         <div class="flip-card-bkg-photo"
-                            style="background-image: url('https://images.unsplash.com/photo-1511207538754-e8555f2bc187?ixlib=rb-0.3.5&ixid=eyJhcHBfaWQiOjEyMDd9&s=88672068827eaeeab540f584b883cc66&auto=format&fit=crop&w=1164&q=80');">
+                            style="background-image: url('/assets/img/verein/player-card-bg.webp');">
                         </div>
                         <div class="flip-card-face-photo"
                             style="background-image: url('<?= !empty($m['profilbild']) ? '/assets/img/mitglieder/' . htmlspecialchars($m['profilbild']) : '/assets/img/mitglieder/default-user.png' ?>');">
@@ -48,7 +68,9 @@ $mitglieder = $pdo->query("SELECT * FROM mitglieder ORDER BY nachname ASC")->fet
 
                         <div class="flip-card-text">
                             <h3><?= htmlspecialchars($m['vorname']) ?><br><?= htmlspecialchars($m['nachname']) ?></h3>
-                            <p><?= $m['im_vorstand'] ? htmlspecialchars($m['vorstands_rolle']) : 'Aktives Mitglied' ?></p>
+                            <p><?= $m['im_vorstand']
+                                ? htmlspecialchars($m['vorstands_rolle'])
+                                : ($mStatus === 'passiv' ? 'Passives Mitglied' : 'Aktives Mitglied') ?></p>
                             <span class="flip-card-hover-badge">Stats drehen</span>
                         </div>
                     </div>
@@ -104,6 +126,28 @@ $mitglieder = $pdo->query("SELECT * FROM mitglieder ORDER BY nachname ASC")->fet
                                     <?php endif; ?>
                                     <hr>
                                 <?php endif; ?>
+
+                                <?php $ss = $saisonStats[$m['id']] ?? null; ?>
+                                <?php if ($ss): ?>
+                                    <p style="text-align: center; font-weight: bold; margin-bottom: 10px; color: #fff;">
+                                        Saison <?= htmlspecialchars($aktSaisonLabel ?? '') ?>
+                                    </p>
+                                    <div style="margin-bottom: 12px;">
+                                        <div style="display: flex; justify-content: space-between;">
+                                            <span>Schnitt (120):</span>
+                                            <strong><?= htmlspecialchars($ss['schnitt']) ?> Holz</strong>
+                                        </div>
+                                        <div style="display: flex; justify-content: space-between; margin-top: 4px;">
+                                            <span>Bestes Spiel:</span>
+                                            <strong><?= (int) $ss['best'] ?> Holz</strong>
+                                        </div>
+                                        <div style="font-size: 0.75rem; color: #aaa; text-align: right; margin-top: 2px;">
+                                            <?= (int) $ss['spiele'] ?> <?= (int) $ss['spiele'] === 1 ? 'Ligaspiel' : 'Ligaspiele' ?>
+                                        </div>
+                                    </div>
+                                    <hr>
+                                <?php endif; ?>
+
                                 <p style="font-size: 0.75rem; text-align: center; color: #aaa;">
                                     Dabei seit:
                                     <?= $m['eintrittsdatum'] ? date("d.m.Y", strtotime($m['eintrittsdatum'])) : 'Unbekannt' ?>

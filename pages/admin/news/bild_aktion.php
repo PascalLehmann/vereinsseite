@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once __DIR__ . '/../../../db.php';
+csrf_verify();
 
 // --- 1. Berechtigungen prüfen ---
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {

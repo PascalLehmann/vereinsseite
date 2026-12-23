@@ -12,6 +12,7 @@ if (empty($perms['admin']) && empty($perms['mitglieder_delete'])) {
 }
 
 require_once __DIR__ . '/../../../db.php';
+csrf_verify();
 
 if (isset($_GET['id'])) {
     $id = (int) $_GET['id'];

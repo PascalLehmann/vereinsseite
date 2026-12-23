@@ -1,15 +1,92 @@
-# Verhindert, dass der Server Verzeichnisse auflistet
+# === Verzeichnis-Listing aus ===
 Options -Indexes
 
-# Falls Rewrites genutzt werden (optional)
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    # Hier keine Regeln, solange wir sie nicht brauchen
+
+    # Sitemap wird dynamisch erzeugt (inkl. News-/Galerie-Detailseiten),
+    # bleibt fuer Suchmaschinen aber unter der gewohnten /sitemap.xml erreichbar.
+    RewriteRule ^sitemap\.xml$ /sitemap.php [L]
 </IfModule>
 
-# Zugriff auf Bilder explizit erlauben
-<FilesMatch "\.(jpg|jpeg|png|gif|webp)$">
+# === Sensible Dateien / Ordner sperren ===
+
+# /db/ (Dumps, Migrationen), /data/ (Sportwinner-Fingerprint, Historie) und /bin/ (CLI-Skripte)
+# sind reine interne Infrastruktur und werden nie ueber das Web ausgeliefert
+RedirectMatch 404 ^/(db|data|bin)/
+
+# In Upload-/Bildordnern darf nie Code ausgefuehrt werden, auch wenn doch einmal eine
+# .php-Datei dort landet (Defense in Depth zur Pruefung im Upload-Code)
+RedirectMatch 404 (?i)^/(uploads|assets/img)/.*\.(php[0-9]?|phtml|phar|pht)(/|$)
+
+# Versteckte Dateien (.git, .gitignore, .user.ini, .env, ...) – außer .well-known (ACME/SSL)
+RedirectMatch 404 /\.git
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Dateiendungen, die nie ausgeliefert werden sollen.
+# Die zweite Alternative faengt zusaetzlich Backup-Kopien mit Zeitstempel ab
+# (z.B. "seite.php.bak-20260910-205701" oder "seite.php.save~"): die enden nicht
+# auf ".bak", wurden von der reinen Endungs-Regel also nicht erfasst.
+<FilesMatch "(\.(sql|bak|dist|inc|log|sh|old|orig|save|swp|tpl|yml|yaml|md)$|\.(bak|old|orig|save|copy)[-_.~0-9]|~$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# === Security-Header ===
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=(), payment=()"
+    Header always set Strict-Transport-Security "max-age=15552000" "expr=%{HTTPS} == 'on'"
+    Header always unset X-Powered-By
+    Header unset X-Powered-By
+
+    # Content-Security-Policy: alle Ressourcen kommen von der eigenen Domain
+    # (jQuery, Select2, Font Awesome und CKEditor sind selbst gehostet).
+    # 'unsafe-inline' ist noetig, weil Seiten und Templates durchgehend inline
+    # <script>-Bloecke und style=""-Attribute verwenden; ein Ausbau darauf waere
+    # ein groesserer Umbau. Der Rest der Policy greift trotzdem: fremde Skript-,
+    # Style- und Verbindungsziele sind blockiert, ebenso Plugins und fremde Frames.
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; form-action 'self'; base-uri 'self'; object-src 'none'"
+</IfModule>
+
+# === Zugriff auf Bilder explizit erlauben ===
+<FilesMatch "\.(jpg|jpeg|png|gif|webp|svg|ico)$">
     <IfModule mod_authz_core.c>
         Require all granted
     </IfModule>
 </FilesMatch>
+
+# === Caching für statische Assets ===
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType text/css "access plus 7 days"
+    ExpiresByType application/javascript "access plus 7 days"
+    ExpiresByType text/javascript "access plus 7 days"
+    ExpiresByType image/jpeg "access plus 30 days"
+    ExpiresByType image/png "access plus 30 days"
+    ExpiresByType image/gif "access plus 30 days"
+    ExpiresByType image/webp "access plus 30 days"
+    ExpiresByType image/svg+xml "access plus 30 days"
+    ExpiresByType image/x-icon "access plus 30 days"
+    ExpiresByType font/woff2 "access plus 30 days"
+</IfModule>
+
+# === Kompression ===
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript application/json text/xml application/xml image/svg+xml
+</IfModule>

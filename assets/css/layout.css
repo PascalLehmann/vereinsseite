@@ -5,9 +5,9 @@ body {
     display: grid;
     /* Das Menü ist 200px breit. Die Hauptspalte darf max 1300px breit werden 
        (1200px für die Panels + 2x 50px Seitenabstand). Dadurch "klebt" das Menü an den Panels! */
-    grid-template-columns: 200px minmax(auto, 1300px); 
+    grid-template-columns: 225px minmax(auto, 1300px); 
     justify-content: center; /* Zentriert die gesamte Webseite auf großen Bildschirmen */
-    grid-template-rows: 1fr auto; 
+    grid-template-rows: minmax(500px, 1fr) auto; 
     
     /* ÄNDERUNG 1: Feste Höhe erzwingen statt min-height */
     height: calc(100vh - 60px); 
@@ -26,6 +26,8 @@ nav {
     z-index: 1;
     border-top-left-radius: var(--radius-size);
     border-bottom-left-radius: var(--radius-size);
+    display: flex;
+    flex-direction: column;
 }
 
 /* Inverted Radius Desktop: Nav oben rechts */
@@ -55,11 +57,11 @@ footer {
     grid-row: 2 / 3;    
     background-color: var(--sidebar-color); 
     color: var(--sidebar-text-color);
-    padding: 20px;
-    text-align: center;
     position: relative;
     z-index: 1;
     border-bottom-right-radius: var(--radius-size);
+    padding: 20px;
+    text-align: center;
 }
 
 /* Inverted Radii Desktop: Footer oben links und rechts */
@@ -128,6 +130,7 @@ main {
         grid-column: 1 / 2;
         grid-row: 3 / 4;
         border-radius: 0;
+        padding: 20px 15px;
     }
 
     /* Die Desktop Footer-Radii können wir auf Mobile 1:1 weiterverwenden! 

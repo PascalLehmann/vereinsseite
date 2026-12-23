@@ -1,6 +1,6 @@
 <?php
 session_start();
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 error_reporting(E_ALL);
 
 $pageTitle = "Vorstand";
@@ -18,7 +18,7 @@ require_once __DIR__ . '/../../templates/navigation.php';
 $sql = "SELECT m.* 
         FROM mitglieder m
         LEFT JOIN vorstand_positionen p ON m.vorstands_rolle = p.name
-        WHERE m.im_vorstand = 1
+        WHERE m.im_vorstand = 1 AND m.status <> 'ausgeschieden'
         ORDER BY p.sort_order ASC, m.nachname ASC";
 $vorstand_mitglieder = $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
 
@@ -33,9 +33,9 @@ $vorstand_mitglieder = $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
                 <div class="flip-card-outer">
                     <div class="flip-card-inner">
                         <div class="flip-card-front">
-                            <!-- Externe URL für das Hintergrundbild (wie gewünscht) -->
+                            <!-- Lokal gehostetes Hintergrundbild (kein Drittanbieter/DSGVO) -->
                             <div class="flip-card-bkg-photo"
-                                style="background-image: url('https://images.unsplash.com/photo-1511207538754-e8555f2bc187?ixlib=rb-0.3.5&ixid=eyJhcHBfaWQiOjEyMDd9&s=88672068827eaeeab540f584b883cc66&auto=format&fit=crop&w=1164&q=80');">
+                                style="background-image: url('/assets/img/verein/player-card-bg.webp');">
                             </div>
                             <div class="flip-card-face-photo"
                                 style="background-image: url('<?= !empty($m['profilbild']) ? '/assets/img/mitglieder/' . htmlspecialchars($m['profilbild']) : '/assets/img/mitglieder/default-user.png' ?>');">

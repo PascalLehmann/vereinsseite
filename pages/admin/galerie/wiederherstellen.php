@@ -5,6 +5,7 @@ if (empty($perms['galerie_delete_hard'])) {
     die("Zugriff verweigert. Du benötigst das Recht zum endgültigen Löschen, um Bilder wiederherzustellen.");
 }
 require_once __DIR__ . '/../../../db.php';
+csrf_verify();
 
 $id = $_GET['id'] ?? 0;
 $return_kat = isset($_GET['return_kat']) ? (int) $_GET['return_kat'] : -1;

@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 // 1. ZUGRIFFSPRÜFUNG
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
@@ -21,6 +21,7 @@ require_once __DIR__ . '/../../../db.php';
 require_once __DIR__ . '/../image_helper.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
     $id = (int) $_POST['id'];
 
     // Altes Bild behalten
@@ -47,21 +48,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 mkdir($upload_dir, 0755, true);
             }
 
-            $bildname = uniqid() . '_' . bin2hex(random_bytes(4)) . '.' . $dateiendung;
-            $ziel_pfad = $upload_dir . $bildname;
-            if (!resizeAndCompressImage($_FILES['profilbild']['tmp_name'], $ziel_pfad, 1920, 80)) {
-                move_uploaded_file($_FILES['profilbild']['tmp_name'], $ziel_pfad);
+            $basisname = uniqid() . '_' . bin2hex(random_bytes(4));
+            $webpName = resizeCompressToWebp($_FILES['profilbild']['tmp_name'], $upload_dir . $basisname, 1920, 82);
+            if ($webpName !== null) {
+                $bildname = $webpName;
+            } else {
+                $bildname = $basisname . '.' . $dateiendung;
+                $ziel_pfad = $upload_dir . $bildname;
+                if (!resizeAndCompressImage($_FILES['profilbild']['tmp_name'], $ziel_pfad, 1920, 80)) {
+                    move_uploaded_file($_FILES['profilbild']['tmp_name'], $ziel_pfad);
+                }
             }
         }
 
+        $status = in_array($_POST['status'] ?? 'aktiv', ['aktiv', 'passiv', 'ausgeschieden'], true)
+            ? $_POST['status'] : 'aktiv';
+        $ist_aktiv = ($status === 'aktiv') ? 1 : 0;
+
         // Admin darf alles ändern
-        $sql = "UPDATE mitglieder SET 
+        $sql = "UPDATE mitglieder SET
                     vorname = ?, nachname = ?, email = ?, telefon = ?, im_vorstand = ?, vorstands_rolle = ?,
-                    ist_gruendungsmitglied = ?, ist_aktiv = ?,
+                    ist_gruendungsmitglied = ?, ist_aktiv = ?, status = ?,
                     best_100_wert = ?, best_100_datum = ?, best_100_ort = ?,
                     best_120_wert = ?, best_120_datum = ?, best_120_ort = ?,
                     best_200_wert = ?, best_200_datum = ?, best_200_ort = ?,
-                    eintrittsdatum = ?, profilbild = ? 
+                    eintrittsdatum = ?, profilbild = ?
                 WHERE id = ?";
 
         $stmt = $pdo->prepare($sql);
@@ -73,7 +84,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             isset($_POST['im_vorstand']) ? 1 : 0,
             (isset($_POST['im_vorstand']) && !empty($_POST['vorstands_rolle'])) ? $_POST['vorstands_rolle'] : null,
             isset($_POST['ist_gruendungsmitglied']) ? 1 : 0,
-            isset($_POST['ist_aktiv']) ? (int) $_POST['ist_aktiv'] : 1,
+            $ist_aktiv,
+            $status,
             empty($_POST['best_100_wert']) ? null : $_POST['best_100_wert'],
             empty($_POST['best_100_datum']) ? null : $_POST['best_100_datum'],
             empty($_POST['best_100_ort']) ? null : $_POST['best_100_ort'],

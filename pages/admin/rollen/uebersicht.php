@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 // 1. Wächter: Ist der User überhaupt eingeloggt?
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
@@ -66,7 +66,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                     echo "<td>" . $rechte_text . "</td>";
                     echo "<td>";
                     echo "<a href='bearbeiten.php?id=" . $rolle['id'] . "' class='action-link' title='Bearbeiten'><i class='fas fa-edit'></i></a>";
-                    echo "<a href='loeschen.php?id=" . $rolle['id'] . "' class='delete-link' title='Löschen' onclick='return confirm(\"Möchtest du die Rolle '" . htmlspecialchars($rolle['name']) . "' wirklich löschen?\");'><i class='fas fa-trash'></i></a>";
+                    echo "<a href='loeschen.php?id=" . (int) $rolle['id'] . "&" . csrf_query() . "' class='delete-link' title='Löschen' onclick=\"return confirm(" . htmlspecialchars(json_encode("Möchtest du die Rolle '" . $rolle['name'] . "' wirklich löschen?", JSON_UNESCAPED_UNICODE), ENT_QUOTES) . ");\"><i class='fas fa-trash'></i></a>";
                     echo "</td>";
                     echo "</tr>";
                 }
@@ -75,7 +75,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                 echo "<p>Bisher sind keine Rollen im System angelegt.</p>";
             }
         } catch (PDOException $e) {
-            echo "<div class='alert-error'>Fehler beim Laden der Rollen: " . $e->getMessage() . "</div>";
+            echo "<div class='alert-error'>Fehler beim Laden der Rollen: " . dbFehler($e) . "</div>";
         }
         ?>
     </div>

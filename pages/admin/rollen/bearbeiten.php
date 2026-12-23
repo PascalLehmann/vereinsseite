@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
     header("Location: ../login.php");
@@ -26,6 +26,7 @@ if (!$rolle) {
 
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
     $name = trim($_POST['name'] ?? '');
     $perm_admin = isset($_POST['perm_admin']) ? 1 : 0;
 
@@ -60,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header("Location: uebersicht.php");
             exit;
         } catch (PDOException $e) {
-            $error = "Fehler beim Speichern: " . $e->getMessage();
+            $error = "Fehler beim Speichern: " . dbFehler($e);
         }
     } else {
         $error = "Bitte gib einen Rollennamen ein.";
@@ -86,6 +87,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
         <?php endif; ?>
 
         <form method="post">
+        <?= csrf_field() ?>
             <div class="form-group">
                 <label for="name">Rollenname:</label>
                 <input type="text" id="name" name="name" class="form-control"
@@ -97,7 +99,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
 
             <div
                 style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-top: 15px;">
-                <div style="background: #f9f9f9; padding: 15px; border-radius: 8px;">
+                <div class="rollen-permissions-box">
                     <h4 style="margin-bottom: 10px; color: #333;">📰 News</h4>
                     <label style="display: block; font-weight: normal; margin-bottom: 5px;"><input type="checkbox"
                             name="perm_news_create" value="1" <?= !empty($rolle['perm_news_create']) ? 'checked' : '' ?>>
@@ -112,7 +114,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                             name="perm_news_delete_hard" value="1" <?= !empty($rolle['perm_news_delete_hard']) ? 'checked' : '' ?>> Endgültig löschen</label>
                 </div>
 
-                <div style="background: #f9f9f9; padding: 15px; border-radius: 8px;">
+                <div class="rollen-permissions-box">
                     <h4 style="margin-bottom: 10px; color: #333;">📅 Termine</h4>
                     <label style="display: block; font-weight: normal; margin-bottom: 5px;"><input type="checkbox"
                             name="perm_termine_create" value="1" <?= !empty($rolle['perm_termine_create']) ? 'checked' : '' ?>> Erstellen</label>
@@ -124,7 +126,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                             name="perm_termine_delete_hard" value="1" <?= !empty($rolle['perm_termine_delete_hard']) ? 'checked' : '' ?>> Endgültig löschen</label>
                 </div>
 
-                <div style="background: #f9f9f9; padding: 15px; border-radius: 8px;">
+                <div class="rollen-permissions-box">
                     <h4 style="margin-bottom: 10px; color: #333;">👥 Mitglieder</h4>
                     <label style="display: block; font-weight: normal; margin-bottom: 5px;"><input type="checkbox"
                             name="perm_mitglieder_create" value="1" <?= !empty($rolle['perm_mitglieder_create']) ? 'checked' : '' ?>> Erstellen</label>
@@ -138,7 +140,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                         Bestleistungen</label>
                 </div>
 
-                <div style="background: #f9f9f9; padding: 15px; border-radius: 8px;">
+                <div class="rollen-permissions-box">
                     <h4 style="margin-bottom: 10px; color: #333;">🖼️ Galerie</h4>
                     <label style="display: block; font-weight: normal; margin-bottom: 5px;"><input type="checkbox"
                             name="perm_galerie_upload" value="1" <?= !empty($rolle['perm_galerie_upload']) ? 'checked' : '' ?>> Bilder hochladen</label>
@@ -148,7 +150,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                             name="perm_galerie_delete_hard" value="1" <?= !empty($rolle['perm_galerie_delete_hard']) ? 'checked' : '' ?>> Endgültig löschen (Bilder)</label>
                 </div>
 
-                <div style="background: #f9f9f9; padding: 15px; border-radius: 8px;">
+                <div class="rollen-permissions-box">
                     <h4 style="margin-bottom: 10px; color: #333;">📁 Kategorien</h4>
                     <label style="display: block; font-weight: normal; margin-bottom: 5px;"><input type="checkbox"
                             name="perm_galerie_kat_create" value="1" <?= !empty($rolle['perm_galerie_kat_create']) ? 'checked' : '' ?>> Anlegen</label>

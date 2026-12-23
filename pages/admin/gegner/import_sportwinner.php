@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 // 1. ZUGRIFFSPRÜFUNG
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
@@ -14,6 +14,7 @@ if (!in_array('admin', $roles) && !in_array('autor', $roles)) {
 }
 
 require_once __DIR__ . '/../../../db.php';
+require_once __DIR__ . '/../../../sportwinner_helper.php'; // fetchSportwinnerAPI / cleanSportwinnerHtml
 
 $error = '';
 $success = '';
@@ -24,44 +25,7 @@ $selected_team = $_POST['team_name'] ?? '';
 $schnitt_typ = $_POST['schnitt_typ'] ?? '1';
 $min_spiele = 1; // Hier die Mindestspiele fest im Code einstellen (z.B. auf 3 ändern, wenn gewünscht)
 
-// --- NEU: Hilfsfunktion für die API-Kommunikation ---
-function fetchSportwinnerAPI($params)
-{
-    $apiUrl = 'https://blbk.sportwinner.de/php/blbk/service.php';
-    $options = [
-        'http' => [
-            'method' => 'POST',
-            'header' => "Content-type: application/x-www-form-urlencoded\r\n" .
-                "Accept: application/json, text/javascript, */*; q=0.01\r\n" .
-                "X-Requested-With: XMLHttpRequest\r\n" .
-                "Referer: https://blbk.sportwinner.de/\r\n" .
-                "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\r\n",
-            'content' => http_build_query($params)
-        ],
-        'ssl' => [
-            'verify_peer' => false,
-            'verify_peer_name' => false
-        ]
-    ];
-    $context = stream_context_create($options);
-    $json = @file_get_contents($apiUrl, false, $context);
-    return $json ? json_decode($json, true) : [];
-}
-
-// --- NEU: Hilfsfunktionen für sauberes HTML-Parsing ---
-function cleanSportwinnerHtml($html)
-{
-    if (empty($html))
-        return '';
-    // 1. "float-right" Container entfernen (enthalten oft "NBKV" oder Altersklassen)
-    $cleaned = preg_replace('/<div[^>]*class="[^"]*float-right[^"]*"[^>]*>.*?<\/div>/is', '', $html);
-    // 2. HTML Tags entfernen
-    $text = strip_tags($cleaned);
-    // 3. Geschützte Leerzeichen durch normale ersetzen
-    $text = str_replace(['&nbsp;', '&#160;', "\xC2\xA0"], ' ', $text);
-    // 4. Überflüssige Leerzeichen entfernen und trimmen
-    return trim(preg_replace('/\s+/', ' ', $text));
-}
+// fetchSportwinnerAPI() + cleanSportwinnerHtml() kommen aus sportwinner_helper.php
 
 function extractAltersklasse($html)
 {
@@ -220,6 +184,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
         </p>
 
         <form method="POST">
+        <?= csrf_field() ?>
             <div style="display: flex; gap: 15px;">
                 <div class="form-group" style="flex: 1;">
                     <label>Saison:</label>
@@ -262,6 +227,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
 
             <h3>2. Verein & Schnitt-Art auswählen</h3>
             <form method="POST">
+        <?= csrf_field() ?>
                 <input type="hidden" name="saison_id" value="<?= htmlspecialchars($saison_id) ?>">
                 <input type="hidden" name="liga_id" value="<?= htmlspecialchars($_POST['liga_id'] ?? '') ?>">
 

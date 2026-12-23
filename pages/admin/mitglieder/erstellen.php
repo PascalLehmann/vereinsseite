@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 // 1. ZUGRIFFSPRÜFUNG
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
@@ -33,7 +33,8 @@ require_once __DIR__ . '/../../../templates/navigation.php';
     </div>
 
     <form action="speichern.php" method="POST" enctype="multipart/form-data" class="content-tile"
-        style="max-width: 1000px;"> <!-- HIER DIE GRÖSSE DIESES SPEZIELLEN PANELS ÄNDERN -->
+        style="max-width: 1000px;">
+        <?= csrf_field() ?> <!-- HIER DIE GRÖSSE DIESES SPEZIELLEN PANELS ÄNDERN -->
 
         <div style="display: flex; gap: 15px;">
             <div class="form-group" style="flex: 1;">
@@ -57,8 +58,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
             </div>
         </div>
 
-        <div
-            style="background: #fdf8f5; border-left: 4px solid #e67e22; padding: 15px; margin-bottom: 20px; border-radius: 5px;">
+        <div class="mitglieder-vorstand-box">
             <div class="form-group" style="margin-bottom: 10px;">
                 <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
                     <input type="checkbox" name="im_vorstand" id="vorstand_check" value="1"
@@ -101,9 +101,10 @@ require_once __DIR__ . '/../../../templates/navigation.php';
             </div>
             <div class="form-group" style="flex: 1; margin-bottom: 0;">
                 <label>Spielerstatus</label>
-                <select name="ist_aktiv" class="form-control">
-                    <option value="1">Aktiv (kann spielen)</option>
-                    <option value="0">Passiv</option>
+                <select name="status" class="form-control">
+                    <option value="aktiv">Aktiv (kann spielen)</option>
+                    <option value="passiv">Passiv</option>
+                    <option value="ausgeschieden">Ausgeschieden (nicht mehr wählbar)</option>
                 </select>
             </div>
             <div class="form-group" style="flex: 1; margin-bottom: 0;">

@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 // 1. ZUGRIFFSPRÜFUNG
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
@@ -105,10 +105,10 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                             echo "<a href='bearbeiten.php?id=" . $row['id'] . "' class='action-link' title='Bearbeiten'><i class='fas fa-edit'></i></a>";
                         }
                         if ($row['is_deleted'] && $isAdmin) {
-                            echo "<a href='wiederherstellen.php?id=" . $row['id'] . "' class='action-link' title='Wiederherstellen' style='color: #2ecc71;'><i class='fas fa-undo'></i></a>";
-                            echo "<a href='loeschen_endgueltig.php?id=" . $row['id'] . "' class='delete-link' title='Endgültig löschen' onclick='return confirm(\"Soll dieser Termin wirklich ENDGÜLTIG gelöscht werden?\");'><i class='fas fa-trash-alt'></i></a>";
+                            echo "<a href='wiederherstellen.php?id=" . (int) $row['id'] . "&" . csrf_query() . "' class='action-link' title='Wiederherstellen' style='color: #2ecc71;'><i class='fas fa-undo'></i></a>";
+                            echo "<a href='loeschen_endgueltig.php?id=" . (int) $row['id'] . "&" . csrf_query() . "' class='delete-link' title='Endgültig löschen' onclick='return confirm(\"Soll dieser Termin wirklich ENDGÜLTIG gelöscht werden?\");'><i class='fas fa-trash-alt'></i></a>";
                         } elseif (!$row['is_deleted'] && $canTermineDelete) {
-                            echo "<a href='loeschen.php?id=" . $row['id'] . "' class='delete-link' title='Verstecken / Löschen' onclick='return confirm(\"Wirklich löschen? (Wird für normale User unsichtbar)\");'><i class='fas fa-trash'></i></a>";
+                            echo "<a href='loeschen.php?id=" . (int) $row['id'] . "&" . csrf_query() . "' class='delete-link' title='Verstecken / Löschen' onclick='return confirm(\"Wirklich löschen? (Wird für normale User unsichtbar)\");'><i class='fas fa-trash'></i></a>";
                         }
                         echo "</td>";
 
@@ -118,7 +118,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                     echo "<tr><td colspan='5' style='text-align: center;'>Keine Termine vorhanden.</td></tr>";
                 }
             } catch (PDOException $e) {
-                echo "<tr><td colspan='5' class='alert-error'>Datenbank-Fehler: " . $e->getMessage() . "</td></tr>";
+                echo "<tr><td colspan='5' class='alert-error'>Datenbank-Fehler: " . dbFehler($e) . "</td></tr>";
             }
             ?>
         </tbody>

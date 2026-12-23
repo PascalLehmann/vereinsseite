@@ -1,40 +1,8 @@
 <?php
 session_start();
 
-// --- GEMEINSAME SPORTWINNER API FUNKTION ---
-if (!function_exists('fetchSportwinnerAPI')) {
-    function fetchSportwinnerAPI($params)
-    {
-        $apiUrl = 'https://blbk.sportwinner.de/php/blbk/service.php';
-        $options = [
-            'http' => [
-                'method' => 'POST',
-                'header' => "Content-type: application/x-www-form-urlencoded\r\n" .
-                    "Accept: application/json, text/javascript, */*; q=0.01\r\n" .
-                    "X-Requested-With: XMLHttpRequest\r\n" .
-                    "Referer: https://blbk.sportwinner.de/\r\n" .
-                    "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\r\n",
-                'content' => http_build_query($params)
-            ],
-            'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]
-        ];
-        $context = stream_context_create($options);
-        $json = @file_get_contents($apiUrl, false, $context);
-        return $json ? json_decode($json, true) : [];
-    }
-}
-
-// --- PROXY FÜR AJAX LIGEN-ABRUF (MUSS GANZ OBEN STEHEN) ---
-if (isset($_GET['ajax']) && $_GET['ajax'] === 'get_ligen') {
-    require_once __DIR__ . '/../../../db.php';
-    $saison_id = $_GET['saison_id'] ?? '';
-    header('Content-Type: application/json');
-    echo json_encode(fetchSportwinnerAPI(['command' => 'GetLigaArray', 'id_saison' => $saison_id, 'id_bezirk' => 0, 'art' => 1, 'favorit' => '']));
-    exit;
-}
-
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 // 1. ZUGRIFFSPRÜFUNG
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
@@ -47,8 +15,18 @@ if (!$canNewsCreate) {
     die("Zugriff verweigert. Du benötigst das Recht, News zu erstellen.");
 }
 
-// 2. DATENBANK EINBINDEN
 require_once __DIR__ . '/../../../db.php';
+require_once __DIR__ . '/../../../sportwinner_helper.php'; // fetchSportwinnerAPI
+
+// --- PROXY FÜR AJAX LIGEN-ABRUF (nur für berechtigte, eingeloggte Nutzer; muss vor jeder HTML-Ausgabe stehen) ---
+if (isset($_GET['ajax']) && $_GET['ajax'] === 'get_ligen') {
+    $saison_id = (string) ($_GET['saison_id'] ?? '');
+    header('Content-Type: application/json');
+    echo json_encode(fetchSportwinnerAPI(['command' => 'GetLigaArray', 'id_saison' => $saison_id, 'id_bezirk' => 0, 'art' => 1, 'favorit' => '']));
+    exit;
+}
+
+// 2. BILD-HELFER EINBINDEN (db.php ist oben bereits geladen)
 require_once __DIR__ . '/../image_helper.php';
 
 $error = '';
@@ -56,6 +34,7 @@ $success = '';
 
 // 3. FORMULAR WURDE ABGESCHICKT (POST-Request)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
     $titel = trim($_POST['titel'] ?? '');
     $inhalt = trim($_POST['inhalt'] ?? '');
     $autor_id = $_SESSION['user_id']; // Wer ist gerade eingeloggt?
@@ -134,22 +113,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             throw new Exception("Die Dateiendung ist nicht erlaubt.");
                         }
 
-                        $neuer_dateiname = uniqid() . '_' . bin2hex(random_bytes(4)) . '.' . $dateiendung;
-                        $ziel_pfad_absolut = $upload_dir . $neuer_dateiname;
+                        $basisname = uniqid() . '_' . bin2hex(random_bytes(4));
 
-                        // Pfad für die Datenbank (relativ zum Web-Root)
-                        $ziel_pfad_db = '/uploads/news/' . $neuer_dateiname;
-
-                        // 4. Datei aus dem RAM/Temp in den finalen Ordner verschieben
-                        if (resizeAndCompressImage($tmp_name, $ziel_pfad_absolut, 1920, 80) || move_uploaded_file($tmp_name, $ziel_pfad_absolut)) {
-                            // Pfad in die Datenbank schreiben
-                            $stmtBild->execute([
-                                ':news_id' => $news_id,
-                                ':bild_pfad' => $ziel_pfad_db
-                            ]);
+                        // 4. Bevorzugt als WebP speichern, sonst Originalformat
+                        $webpName = resizeCompressToWebp($tmp_name, $upload_dir . $basisname, 1920, 82);
+                        if ($webpName !== null) {
+                            $ziel_pfad_db = '/uploads/news/' . $webpName;
                         } else {
-                            throw new Exception("Fehler beim Speichern der Datei auf dem Server.");
+                            $neuer_dateiname = $basisname . '.' . $dateiendung;
+                            $ziel_pfad_absolut = $upload_dir . $neuer_dateiname;
+                            $ziel_pfad_db = '/uploads/news/' . $neuer_dateiname;
+                            if (!resizeAndCompressImage($tmp_name, $ziel_pfad_absolut, 1920, 80) && !move_uploaded_file($tmp_name, $ziel_pfad_absolut)) {
+                                throw new Exception("Fehler beim Speichern der Datei auf dem Server.");
+                            }
                         }
+                        $stmtBild->execute([
+                            ':news_id' => $news_id,
+                            ':bild_pfad' => $ziel_pfad_db
+                        ]);
                     }
                 }
             }
@@ -168,6 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // 4. LAYOUT EINBINDEN
+$useEditor = true;
 require_once __DIR__ . '/../../../templates/header.php';
 require_once __DIR__ . '/../../../templates/navigation.php';
 ?>
@@ -184,6 +166,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
     <?php endif; ?>
 
     <form action="erstellen.php" method="POST" enctype="multipart/form-data" style="max-width: 600px;">
+        <?= csrf_field() ?>
 
         <div class="form-group">
             <label for="titel">Titel:</label>
@@ -197,16 +180,14 @@ require_once __DIR__ . '/../../../templates/navigation.php';
 
         <!-- NEU: SPORTWINNER SPIELTAG KOPPLUNG -->
         <div class="form-group">
-            <label
-                style="cursor: pointer; display: flex; align-items: center; gap: 10px; font-weight: bold; padding: 10px; background: #eef2f5; border-radius: 5px;">
+            <label class="spielbericht-toggle-label">
                 <input type="checkbox" id="is_spielbericht" name="is_spielbericht" value="1"
                     onchange="toggleSpielberichtFields()" style="width: 20px; height: 20px;">
                 News ist ein Spielbericht (Ergebnisse von Sportwinner laden)
             </label>
         </div>
 
-        <div id="spielbericht_fields"
-            style="display: none; background: #f9f9f9; padding: 15px; border-radius: 8px; margin-bottom: 20px; border: 1px dashed #ccc;">
+        <div id="spielbericht_fields" class="spielbericht-fields-box" style="display: none;">
             <div class="form-group">
                 <label for="sw_saison_id">Saison:</label>
                 <select id="sw_saison_id" name="sw_saison_id" class="form-control" onchange="loadLigen()">
@@ -241,6 +222,8 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                 class="form-control" style="border: none; padding: 0;">
             <small style="color: #666; display: block; margin-top: 5px;">Erlaubt: JPG, PNG, WEBP. Max. 5MB pro
                 Bild.</small>
+            <div id="image_preview_container" style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 15px;">
+            </div>
         </div>
 
         <button type="submit" class="btn btn-primary">News Speichern</button>
@@ -250,7 +233,15 @@ require_once __DIR__ . '/../../../templates/navigation.php';
         CKEDITOR.replace('inhalt', {
             height: 300,
             language: 'de',
-            versionCheck: false
+            versionCheck: false,
+            on: {
+                instanceReady: function (evt) {
+                    if (document.body.classList.contains('dark-mode')) {
+                        evt.editor.document.getBody().setStyle('background-color', '#252525');
+                        evt.editor.document.getBody().setStyle('color', '#e0e0e0');
+                    }
+                }
+            }
         });
 
         // NEU: JavaScript für die Sportwinner-Felder
@@ -294,6 +285,77 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                 loadLigen();
             }
         });
+
+        // Bildvorschau für Uploads
+        let selectedFiles = [];
+
+        document.getElementById('bilder').addEventListener('change', function (event) {
+            // Bei neuer Auswahl die Dateien in unser Array übernehmen
+            selectedFiles = Array.from(event.target.files);
+            updatePreviewAndInput();
+        });
+
+        function updatePreviewAndInput() {
+            const previewContainer = document.getElementById('image_preview_container');
+            previewContainer.innerHTML = ''; // Leeren, falls schon Bilder ausgewählt wurden
+
+            // DataTransfer Objekt um die Input-Files zu manipulieren
+            const dt = new DataTransfer();
+
+            selectedFiles.forEach((file, index) => {
+                dt.items.add(file); // Datei zum echten Formular-Upload hinzufügen
+
+                if (file.type.startsWith('image/')) {
+                    const reader = new FileReader();
+                    reader.onload = function (e) {
+                        const wrapper = document.createElement('div');
+                        wrapper.style.position = 'relative';
+                        wrapper.style.display = 'inline-block';
+
+                        const img = document.createElement('img');
+                        img.src = e.target.result;
+                        img.style.maxWidth = '100px';
+                        img.style.maxHeight = '100px';
+                        img.style.objectFit = 'cover';
+                        img.style.borderRadius = '5px';
+                        img.style.border = '1px solid #ccc';
+                        img.style.boxShadow = '0 2px 4px rgba(0,0,0,0.1)';
+
+                        const removeBtn = document.createElement('button');
+                        removeBtn.innerHTML = '&times;'; // X-Symbol
+                        removeBtn.style.position = 'absolute';
+                        removeBtn.style.top = '-8px';
+                        removeBtn.style.right = '-8px';
+                        removeBtn.style.background = '#e74c3c';
+                        removeBtn.style.color = 'white';
+                        removeBtn.style.border = 'none';
+                        removeBtn.style.borderRadius = '50%';
+                        removeBtn.style.width = '24px';
+                        removeBtn.style.height = '24px';
+                        removeBtn.style.cursor = 'pointer';
+                        removeBtn.style.fontWeight = 'bold';
+                        removeBtn.style.display = 'flex';
+                        removeBtn.style.alignItems = 'center';
+                        removeBtn.style.justifyContent = 'center';
+                        removeBtn.style.boxShadow = '0 2px 4px rgba(0,0,0,0.2)';
+
+                        removeBtn.onclick = function (ev) {
+                            ev.preventDefault(); // Verhindert Formular-Submit
+                            selectedFiles.splice(index, 1); // Bild aus Array entfernen
+                            updatePreviewAndInput(); // Vorschau und Input neu laden
+                        };
+
+                        wrapper.appendChild(img);
+                        wrapper.appendChild(removeBtn);
+                        previewContainer.appendChild(wrapper);
+                    }
+                    reader.readAsDataURL(file);
+                }
+            });
+
+            // Das Input-Feld mit der bereinigten Liste aktualisieren
+            document.getElementById('bilder').files = dt.files;
+        }
     </script>
 </main>
 

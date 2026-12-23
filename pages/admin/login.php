@@ -24,12 +24,15 @@ require_once __DIR__ . '/../../templates/navigation.php';
 
             <?php
             // Fehlermeldung anzeigen, falls auth.php uns mit einem Fehler zurückschickt
-            if (isset($_GET['error'])) {
+            if (($_GET['error'] ?? '') === 'locked') {
+                echo '<div class="alert-error" style="text-align: center;">Zu viele Fehlversuche. Bitte warte ein paar Minuten und versuche es dann erneut.</div>';
+            } elseif (isset($_GET['error'])) {
                 echo '<div class="alert-error" style="text-align: center;">Benutzername oder Passwort falsch!</div>';
             }
             ?>
 
             <form action="auth.php" method="POST">
+        <?= csrf_field() ?>
                 <div class="form-group">
                     <label for="username">Benutzername:</label>
                     <input type="text" id="username" name="username" class="form-control" required

@@ -2,12 +2,13 @@
 session_start();
 // Fehlerberichterstattung für die Entwicklung
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 $pageTitle = "Über uns";
 
 // 1. DATENBANK EINBINDEN
 require_once __DIR__ . '/../../db.php';
+$verein = require __DIR__ . '/../../verein_info.php';
 
 // 2. LAYOUT EINBINDEN
 require_once __DIR__ . '/../../templates/header.php';
@@ -24,12 +25,12 @@ require_once __DIR__ . '/../../templates/navigation.php';
                 style="color: var(--sidebar-color); border-bottom: 2px solid var(--sidebar-color); padding-bottom: 5px; margin-bottom: 15px;">
                 <i class="fa-solid fa-location-dot"></i> Adresse & Kontakt
             </h3>
-            <p><strong>SKV Nüünerkiller 16 Eisingen e.V.</strong></p>
-            <p>Talstraße 29-33<br>75239 Eisingen</p>
+            <p><strong><?= htmlspecialchars($verein['name']) ?></strong></p>
+            <p><?= htmlspecialchars($verein['strasse']) ?><br><?= htmlspecialchars($verein['plz'] . ' ' . $verein['ort']) ?></p>
             <p style="margin-top: 15px;">
-                <strong>Telefon:</strong> 0172 / 4032173<br>
-                <strong>E-Mail:</strong> <a href="mailto:info@skv9killer.de"
-                    style="color: var(--sidebar-color); text-decoration: none;">info@skv9killer.de</a>
+                <strong>Telefon:</strong> <?= htmlspecialchars($verein['telefon']) ?><br>
+                <strong>E-Mail:</strong> <a href="mailto:<?= htmlspecialchars($verein['email']) ?>"
+                    style="color: var(--sidebar-color); text-decoration: none;"><?= htmlspecialchars($verein['email']) ?></a>
             </p>
         </div>
 

@@ -1,0 +1,38 @@
+{
+    "name": "SKV Nüünerkiller 16 Eisingen e.V.",
+    "short_name": "SKV Nüünerkiller",
+    "description": "Termine, Spieltage, Ergebnisse und News des SKV Nüünerkiller 16 Eisingen e.V.",
+    "start_url": "/index.php",
+    "scope": "/",
+    "display": "standalone",
+    "orientation": "portrait",
+    "background_color": "#ffffff",
+    "theme_color": "#f97316",
+    "lang": "de",
+    "icons": [
+        {
+            "src": "/assets/img/verein/logo-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "/assets/img/verein/logo-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        }
+    ],
+    "shortcuts": [
+        {
+            "name": "Termine",
+            "url": "/pages/termine/termine.php"
+        },
+        {
+            "name": "Tabelle",
+            "url": "/pages/verein/tabelle.php"
+        },
+        {
+            "name": "News",
+            "url": "/pages/news/news.php"
+        }
+    ]
+}

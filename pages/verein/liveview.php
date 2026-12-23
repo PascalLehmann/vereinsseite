@@ -1,18 +1,21 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 require_once __DIR__ . '/../../db.php';
+require_once __DIR__ . '/../../sportwinner_helper.php'; // fetchSportwinnerAPI / cleanSportwinnerHtml
 
 // Lade die Einstellungen aus der Datenbank (Saison & Liga)
 $saison_id = '';
 $liga_id = '';
+$liveview_active = '1';
 try {
-    $stmt = $pdo->query("SELECT setting_key, setting_value FROM system_settings WHERE setting_key IN ('sportwinner_saison_id', 'sportwinner_liga_id')");
+    $stmt = $pdo->query("SELECT setting_key, setting_value FROM system_settings WHERE setting_key IN ('sportwinner_saison_id', 'sportwinner_liga_id', 'liveview_active')");
     $settings = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
     $saison_id = $settings['sportwinner_saison_id'] ?? '';
     $liga_id = $settings['sportwinner_liga_id'] ?? '';
+    $liveview_active = $settings['liveview_active'] ?? '1';
 } catch (PDOException $e) {
     // Ignorieren, falls Settings fehlen
 }
@@ -45,7 +48,15 @@ require_once __DIR__ . '/../../templates/navigation.php';
     <h1 style="color: #e74c3c;"><i class="fas fa-broadcast-tower fa-beat" style="margin-right: 10px;"></i>Liveview</h1>
 
     <div class="content-tile">
-        <?php if ($spieltag_nr <= 0): ?>
+        <?php if ($liveview_active == '0'): ?>
+            <div style="text-align: center; padding: 40px 20px;">
+                <i class="fas fa-power-off" style="font-size: 4rem; color: #ccc; margin-bottom: 20px;"></i>
+                <h3 style="color: #666; margin-bottom: 10px;">Liveview ist deaktiviert</h3>
+                <p style="color: #888; font-size: 1rem;">Der Liveview wurde von der Administration vorübergehend
+                    abgeschaltet.</p>
+                <a href="tabelle.php" class="btn btn-primary" style="margin-top: 20px;">Zur aktuellen Tabelle</a>
+            </div>
+        <?php elseif ($spieltag_nr <= 0): ?>
             <div style="text-align: center; padding: 40px 20px;">
                 <i class="fas fa-calendar-times" style="font-size: 4rem; color: #ccc; margin-bottom: 20px;"></i>
                 <h3 style="color: #666; margin-bottom: 10px;">Aktuell findet kein Spiel statt</h3>
@@ -64,42 +75,7 @@ require_once __DIR__ . '/../../templates/navigation.php';
             </div>
 
             <?php
-            if (!function_exists('fetchSportwinnerAPI')) {
-                function fetchSportwinnerAPI($params)
-                {
-                    $apiUrl = 'https://blbk.sportwinner.de/php/blbk/service.php';
-                    $options = [
-                        'http' => [
-                            'method' => 'POST',
-                            'header' => "Content-type: application/x-www-form-urlencoded\r\n" .
-                                "Accept: application/json, text/javascript, */*; q=0.01\r\n" .
-                                "X-Requested-With: XMLHttpRequest\r\n" .
-                                "Referer: https://blbk.sportwinner.de/\r\n" .
-                                "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\r\n",
-                            'content' => http_build_query($params)
-                        ],
-                        'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]
-                    ];
-                    $context = stream_context_create($options);
-                    $json = @file_get_contents($apiUrl, false, $context);
-                    return $json ? json_decode($json, true) : [];
-                }
-            }
-
-            if (!function_exists('cleanSportwinnerHtml')) {
-                function cleanSportwinnerHtml($html)
-                {
-                    if ($html === null || $html === '')
-                        return '';
-                    if (is_numeric($html))
-                        return (string) $html;
-                    if (!is_string($html))
-                        return '';
-                    $cleaned = preg_replace('/<div[^>]*class="[^"]*float-right[^"]*"[^>]*>.*?<\/div>/is', '', $html);
-                    $text = strip_tags($cleaned);
-                    return trim(preg_replace('/\s+/', ' ', str_replace(['&nbsp;', '&#160;', "\xC2\xA0"], ' ', $text)));
-                }
-            }
+            // fetchSportwinnerAPI() + cleanSportwinnerHtml() kommen aus sportwinner_helper.php
 
             if (!function_exists('parsePlayerNameAndStats')) {
                 function parsePlayerNameAndStats($html)
@@ -147,7 +123,7 @@ require_once __DIR__ . '/../../templates/navigation.php';
                         continue;
                     $rowString = implode(' ', $match);
 
-                    if (stripos($rowString, 'Eisingen') !== false || stripos($rowString, 'Nüünerkiller') !== false) {
+                    if (preg_match('/eisingen|n[üu]{1,2}nerkiller|9\\s?killer/i', $rowString)) {
                         $match_counter++;
                         $row_spieltag_raw = cleanSportwinnerHtml($match[0] ?? '');
                         preg_match('/\d+/', $row_spieltag_raw, $m);
@@ -209,10 +185,28 @@ require_once __DIR__ . '/../../templates/navigation.php';
                     $punkte_gast = cleanSportwinnerHtml($unserSpiel[8] ?? '-');
                 }
 
-                // Detail-Daten abfragen
-                $api_GetSpielbericht = fetchSportwinnerAPI(['command' => 'GetSpielbericht', 'id_spiel' => $id_spiel]);
-                $api_GetSpielerInfo = fetchSportwinnerAPI(['command' => 'GetSpielerInfo', 'id_saison' => $saison_id, 'id_spiel' => $id_spiel, 'wertung' => '1']);
-                $api_GetBericht = fetchSportwinnerAPI(['command' => 'GetBericht', 'id_spiel' => $id_spiel]);
+                // Detail-Daten abfragen (GetSpielerInfo ist der einzige echte Sportwinner-
+                // Befehl dafuer; GetSpielbericht/GetBericht existieren im offiziellen
+                // Sportwinner-Frontend nicht und liefern deshalb immer nur "-1". Sportwinner
+                // verlangt zusaetzlich einen gueltigen "thumbmark"-Browser-Fingerprint, siehe
+                // swThumbmark().)
+                //
+                // Negativ-Cache: schlaegt die Anfrage fehl, wird sie eine Weile nicht bei
+                // jedem Aufruf erneut versucht.
+                $swFailKey = 'spielbericht_detail_' . $id_spiel;
+                $swRecentlyFailed = swSpielberichtKuerzlichFehlgeschlagen($swFailKey);
+
+                if ($swRecentlyFailed) {
+                    $api_GetSpielerInfo = [];
+                } else {
+                    $api_GetSpielerInfo = fetchSportwinnerAPI([
+                        'command' => 'GetSpielerInfo',
+                        'id_saison' => $saison_id,
+                        'id_spiel' => $id_spiel,
+                        'wertung' => '1',
+                        'thumbmark' => swThumbmark(),
+                    ]);
+                }
 
                 $api_Spieltage = fetchSportwinnerAPI(['command' => 'GetSpieltagArray', 'id_saison' => $saison_id, 'id_liga' => $liga_id, 'id_bezirk' => '0']);
                 $stData = $api_Spieltage['data'] ?? (is_array($api_Spieltage) ? $api_Spieltage : []);
@@ -230,19 +224,13 @@ require_once __DIR__ . '/../../templates/navigation.php';
 
                 $api_GetSpiel = fetchSportwinnerAPI(['command' => 'GetSpiel', 'id_saison' => $saison_id, 'id_klub' => '0', 'id_bezirk' => '0', 'id_liga' => $liga_id, 'id_spieltag' => $internal_spieltag_id, 'favorit' => '', 'art_bezirk' => '1', 'art_liga' => '0', 'art_spieltag' => '2']);
 
-                $data_GetSpielbericht = $api_GetSpielbericht['data'] ?? (is_array($api_GetSpielbericht) ? $api_GetSpielbericht : []);
                 $data_GetSpielerInfo = $api_GetSpielerInfo['data'] ?? (is_array($api_GetSpielerInfo) ? $api_GetSpielerInfo : []);
-                $data_GetBericht = $api_GetBericht['data'] ?? (is_array($api_GetBericht) ? $api_GetBericht : []);
                 $data_GetSpiel = $api_GetSpiel['data'] ?? (is_array($api_GetSpiel) ? $api_GetSpiel : []);
 
-                $spielberichtData = [];
-                foreach ([$data_GetSpielbericht, $data_GetSpielerInfo, $data_GetBericht] as $arr) {
-                    if (is_array($arr) && count($arr) > count($spielberichtData))
-                        $spielberichtData = $arr;
-                }
-                if (empty($spielberichtData)) {
-                    $fallback = fetchSportwinnerAPI(['command' => 'GetSpielbericht', 'id' => $id_spiel]);
-                    $spielberichtData = $fallback['data'] ?? (is_array($fallback) ? $fallback : []);
+                $spielberichtData = is_array($data_GetSpielerInfo) ? $data_GetSpielerInfo : [];
+
+                if (empty($spielberichtData) && !$swRecentlyFailed) {
+                    swSpielberichtAlsFehlgeschlagenMarkieren($swFailKey);
                 }
 
                 $is120Wurf = false;
@@ -343,18 +331,18 @@ require_once __DIR__ . '/../../templates/navigation.php';
                         $holz_gast = $summenZeile['gast_kegel'];
                 }
 
-                $isHeimspiel = (stripos($heim, 'Eisingen') !== false || stripos($heim, 'Nüünerkiller') !== false);
+                $isHeimspiel = (preg_match('/eisingen|n[üu]{1,2}nerkiller|9\\s?killer/i', $heim));
                 $spielOrtLabel = $isHeimspiel
                     ? "<span style='background: #e67e22; color: white; padding: 4px 10px; border-radius: 4px; font-size: 0.85rem; font-weight: bold; letter-spacing: 0.5px;'>HEIMTSPIEL</span>"
                     : "<span style='background: #3498db; color: white; padding: 4px 10px; border-radius: 4px; font-size: 0.85rem; font-weight: bold; letter-spacing: 0.5px;'>AUSWÄRTSSPIEL</span>";
 
                 echo "<div style='text-align: center; margin-bottom: 25px;'>";
                 echo "<div style='margin-bottom: 10px;'>" . $spielOrtLabel . "</div>";
-                echo "<div style='font-size: 0.95rem; color: #666; margin-bottom: 12px;'><i class='far fa-calendar'></i> $datum, $zeit Uhr</div>";
+                echo "<div style='font-size: 0.95rem; color: #666; margin-bottom: 12px;'><i class='far fa-calendar'></i> " . swH($datum) . ", " . swH($zeit) . " Uhr</div>";
                 echo "<div style='display: flex; justify-content: center; align-items: center; gap: 15px; font-size: 1.2rem; font-weight: bold; flex-wrap: wrap;'>";
-                echo "<div style='flex: 1; text-align: right; min-width: 120px; font-weight: normal; color: #333;'>" . $heim . "</div>";
-                echo "<div style='background: var(--sidebar-color); color: white; padding: 12px 25px; border-radius: 10px; text-align: center; min-width: 160px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);'>" . $punkte_heim . " : " . $punkte_gast . "<br><small style='font-size: 0.85rem; font-weight: normal; opacity: 0.9;'>" . $holz_heim . " : " . $holz_gast . " Holz</small></div>";
-                echo "<div style='flex: 1; text-align: left; min-width: 120px; font-weight: normal; color: #333;'>" . $gast . "</div>";
+                echo "<div style='flex: 1; text-align: right; min-width: 120px; font-weight: normal; color: #333;'>" . swH($heim) . "</div>";
+                echo "<div style='background: var(--sidebar-color); color: white; padding: 12px 25px; border-radius: 10px; text-align: center; min-width: 160px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);'>" . swH($punkte_heim) . " : " . swH($punkte_gast) . "<br><small style='font-size: 0.85rem; font-weight: normal; opacity: 0.9;'>" . swH($holz_heim) . " : " . swH($holz_gast) . " Holz</small></div>";
+                echo "<div style='flex: 1; text-align: left; min-width: 120px; font-weight: normal; color: #333;'>" . swH($gast) . "</div>";
                 echo "</div>";
                 echo "</div>";
 
@@ -451,25 +439,25 @@ require_once __DIR__ . '/../../templates/navigation.php';
                         elseif ((int) $gast_gesamt >= 500)
                             $gast_gesamt_style .= " color: #e67e22;";
 
-                        echo "<tr><td style='text-align: left; white-space: nowrap;'>" . $heim_name . "</td>";
+                        echo "<tr><td style='text-align: left; white-space: nowrap;'>" . swH($heim_name) . "</td>";
                         if ($is120Wurf) {
                             $mp_heim = cleanSportwinnerHtml($row[7] ?? '');
                             $mp_gast = cleanSportwinnerHtml($row[$colCount - 8] ?? '');
                             $mp_heim_color = ((float) $mp_heim > (float) $mp_gast) ? '#27ae60' : (((float) $mp_heim < (float) $mp_gast) ? '#c0392b' : '#333');
                             $mp_gast_color = ((float) $mp_gast > (float) $mp_heim) ? '#27ae60' : (((float) $mp_gast < (float) $mp_heim) ? '#c0392b' : '#333');
-                            echo "<td>" . cleanSportwinnerHtml($row[1] ?? '') . "</td><td>" . cleanSportwinnerHtml($row[2] ?? '') . "</td><td>" . cleanSportwinnerHtml($row[3] ?? '') . "</td><td>" . cleanSportwinnerHtml($row[4] ?? '') . "</td><td style='{$heim_gesamt_style}'>" . $heim_gesamt . "</td><td>" . cleanSportwinnerHtml($row[6] ?? '') . "</td>";
-                            echo "<td style='font-weight: bold; background-color: #f9f9f9; border-left: 2px solid #ddd; color: {$mp_heim_color};'>" . $mp_heim . "</td><td style='font-weight: bold; background-color: #f9f9f9; border-right: 2px solid #ddd; color: {$mp_gast_color};'>" . $mp_gast . "</td>";
-                            echo "<td>" . cleanSportwinnerHtml($row[$colCount - 7] ?? '') . "</td><td style='{$gast_gesamt_style}'>" . $gast_gesamt . "</td><td>" . cleanSportwinnerHtml($row[$colCount - 5] ?? '') . "</td><td>" . cleanSportwinnerHtml($row[$colCount - 4] ?? '') . "</td><td>" . cleanSportwinnerHtml($row[$colCount - 3] ?? '') . "</td><td>" . cleanSportwinnerHtml($row[$colCount - 2] ?? '') . "</td>";
+                            echo "<td>" . swH(cleanSportwinnerHtml($row[1] ?? '')) . "</td><td>" . swH(cleanSportwinnerHtml($row[2] ?? '')) . "</td><td>" . swH(cleanSportwinnerHtml($row[3] ?? '')) . "</td><td>" . swH(cleanSportwinnerHtml($row[4] ?? '')) . "</td><td style='{$heim_gesamt_style}'>" . swH($heim_gesamt) . "</td><td>" . swH(cleanSportwinnerHtml($row[6] ?? '')) . "</td>";
+                            echo "<td style='font-weight: bold; background-color: #f9f9f9; border-left: 2px solid #ddd; color: {$mp_heim_color};'>" . swH($mp_heim) . "</td><td style='font-weight: bold; background-color: #f9f9f9; border-right: 2px solid #ddd; color: {$mp_gast_color};'>" . swH($mp_gast) . "</td>";
+                            echo "<td>" . swH(cleanSportwinnerHtml($row[$colCount - 7] ?? '')) . "</td><td style='{$gast_gesamt_style}'>" . swH($gast_gesamt) . "</td><td>" . swH(cleanSportwinnerHtml($row[$colCount - 5] ?? '')) . "</td><td>" . swH(cleanSportwinnerHtml($row[$colCount - 4] ?? '')) . "</td><td>" . swH(cleanSportwinnerHtml($row[$colCount - 3] ?? '')) . "</td><td>" . swH(cleanSportwinnerHtml($row[$colCount - 2] ?? '')) . "</td>";
                         } else {
                             $mp_heim = cleanSportwinnerHtml($row[6] ?? '');
                             $mp_gast = cleanSportwinnerHtml($row[$colCount - 7] ?? '');
                             $mp_heim_color = ((float) $mp_heim > (float) $mp_gast) ? '#27ae60' : (((float) $mp_heim < (float) $mp_gast) ? '#c0392b' : '#333');
                             $mp_gast_color = ((float) $mp_gast > (float) $mp_heim) ? '#27ae60' : (((float) $mp_gast < (float) $mp_heim) ? '#c0392b' : '#333');
-                            echo "<td>" . cleanSportwinnerHtml($row[1] ?? '') . "</td><td>" . cleanSportwinnerHtml($row[2] ?? '') . "</td><td>" . cleanSportwinnerHtml($row[3] ?? '') . "</td><td style='{$heim_gesamt_style}'>" . $heim_gesamt . "</td><td>" . cleanSportwinnerHtml($row[5] ?? '') . "</td>";
-                            echo "<td style='font-weight: bold; background-color: #f9f9f9; border-left: 2px solid #ddd; color: {$mp_heim_color};'>" . $mp_heim . "</td><td style='font-weight: bold; background-color: #f9f9f9; border-right: 2px solid #ddd; color: {$mp_gast_color};'>" . $mp_gast . "</td>";
-                            echo "<td>" . cleanSportwinnerHtml($row[$colCount - 6] ?? '') . "</td><td style='{$gast_gesamt_style}'>" . $gast_gesamt . "</td><td>" . cleanSportwinnerHtml($row[$colCount - 4] ?? '') . "</td><td>" . cleanSportwinnerHtml($row[$colCount - 3] ?? '') . "</td><td>" . cleanSportwinnerHtml($row[$colCount - 2] ?? '') . "</td>";
+                            echo "<td>" . swH(cleanSportwinnerHtml($row[1] ?? '')) . "</td><td>" . swH(cleanSportwinnerHtml($row[2] ?? '')) . "</td><td>" . swH(cleanSportwinnerHtml($row[3] ?? '')) . "</td><td style='{$heim_gesamt_style}'>" . swH($heim_gesamt) . "</td><td>" . swH(cleanSportwinnerHtml($row[5] ?? '')) . "</td>";
+                            echo "<td style='font-weight: bold; background-color: #f9f9f9; border-left: 2px solid #ddd; color: {$mp_heim_color};'>" . swH($mp_heim) . "</td><td style='font-weight: bold; background-color: #f9f9f9; border-right: 2px solid #ddd; color: {$mp_gast_color};'>" . swH($mp_gast) . "</td>";
+                            echo "<td>" . swH(cleanSportwinnerHtml($row[$colCount - 6] ?? '')) . "</td><td style='{$gast_gesamt_style}'>" . swH($gast_gesamt) . "</td><td>" . swH(cleanSportwinnerHtml($row[$colCount - 4] ?? '')) . "</td><td>" . swH(cleanSportwinnerHtml($row[$colCount - 3] ?? '')) . "</td><td>" . swH(cleanSportwinnerHtml($row[$colCount - 2] ?? '')) . "</td>";
                         }
-                        echo "<td style='text-align: right; white-space: nowrap;'>" . $gast_name . "</td></tr>";
+                        echo "<td style='text-align: right; white-space: nowrap;'>" . swH($gast_name) . "</td></tr>";
                     }
 
                     if ($summenZeile !== null) {
@@ -477,9 +465,9 @@ require_once __DIR__ . '/../../templates/navigation.php';
                         $mp_gast_color = ((float) $summenZeile['gast_mp'] > (float) $summenZeile['heim_mp']) ? '#27ae60' : (((float) $summenZeile['gast_mp'] < (float) $summenZeile['heim_mp']) ? '#c0392b' : '#333');
                         echo "<tr style='font-weight: bold; background-color: rgba(230, 126, 34, 0.15); border-top: 2px solid var(--sidebar-color);'>";
                         if ($is120Wurf) {
-                            echo "<td colspan='5' style='text-align: right;'>GESAMT:</td><td style='font-size: 1.1rem;'>" . $summenZeile['heim_kegel'] . "</td><td>" . $summenZeile['heim_sp'] . "</td><td style='font-size: 1.1rem; background-color: #f9f9f9; border-left: 2px solid #ddd; color: {$mp_heim_color};'>" . $summenZeile['heim_mp'] . "</td><td style='font-size: 1.1rem; background-color: #f9f9f9; border-right: 2px solid #ddd; color: {$mp_gast_color};'>" . $summenZeile['gast_mp'] . "</td><td>" . $summenZeile['gast_sp'] . "</td><td style='font-size: 1.1rem;'>" . $summenZeile['gast_kegel'] . "</td><td colspan='5'></td>";
+                            echo "<td colspan='5' style='text-align: right;'>GESAMT:</td><td style='font-size: 1.1rem;'>" . swH($summenZeile['heim_kegel']) . "</td><td>" . swH($summenZeile['heim_sp']) . "</td><td style='font-size: 1.1rem; background-color: #f9f9f9; border-left: 2px solid #ddd; color: {$mp_heim_color};'>" . swH($summenZeile['heim_mp']) . "</td><td style='font-size: 1.1rem; background-color: #f9f9f9; border-right: 2px solid #ddd; color: {$mp_gast_color};'>" . swH($summenZeile['gast_mp']) . "</td><td>" . swH($summenZeile['gast_sp']) . "</td><td style='font-size: 1.1rem;'>" . swH($summenZeile['gast_kegel']) . "</td><td colspan='5'></td>";
                         } else {
-                            echo "<td colspan='4' style='text-align: right;'>GESAMT:</td><td style='font-size: 1.1rem;'>" . $summenZeile['heim_kegel'] . "</td><td>" . $summenZeile['heim_sp'] . "</td><td style='font-size: 1.1rem; background-color: #f9f9f9; border-left: 2px solid #ddd; color: {$mp_heim_color};'>" . $summenZeile['heim_mp'] . "</td><td style='font-size: 1.1rem; background-color: #f9f9f9; border-right: 2px solid #ddd; color: {$mp_gast_color};'>" . $summenZeile['gast_mp'] . "</td><td>" . $summenZeile['gast_sp'] . "</td><td style='font-size: 1.1rem;'>" . $summenZeile['gast_kegel'] . "</td><td colspan='4'></td>";
+                            echo "<td colspan='4' style='text-align: right;'>GESAMT:</td><td style='font-size: 1.1rem;'>" . swH($summenZeile['heim_kegel']) . "</td><td>" . swH($summenZeile['heim_sp']) . "</td><td style='font-size: 1.1rem; background-color: #f9f9f9; border-left: 2px solid #ddd; color: {$mp_heim_color};'>" . swH($summenZeile['heim_mp']) . "</td><td style='font-size: 1.1rem; background-color: #f9f9f9; border-right: 2px solid #ddd; color: {$mp_gast_color};'>" . swH($summenZeile['gast_mp']) . "</td><td>" . swH($summenZeile['gast_sp']) . "</td><td style='font-size: 1.1rem;'>" . swH($summenZeile['gast_kegel']) . "</td><td colspan='4'></td>";
                         }
                         echo "</tr>";
                     }
@@ -510,7 +498,7 @@ require_once __DIR__ . '/../../templates/navigation.php';
             } else {
                 echo "<p style='text-align: center; color: #e74c3c; margin-top: 20px;'>Für diesen Spieltag konnte kein Spiel von SKV Eisingen / Nüünerkiller gefunden werden.</p>";
             }
-            echo "<p style='margin-top: 15px; font-size: 0.8rem; color: #888; text-align: right;'>Daten bereitgestellt von Sportwinner</p>";
+            echo "<p style='margin-top: 15px; font-size: 0.8rem; color: #888; text-align: right;'>Daten bereitgestellt von <a href='https://blbk.sportwinner.de/' target='_blank' rel='noopener noreferrer' style='color: #888; text-decoration: underline;'>Sportwinner <i class='fas fa-external-link-alt' style='font-size: 0.7rem; margin-left: 3px;'></i></a></p>";
             ?>
             <script>
                 // Automatischer Reload für Live-Daten (alle 60 Sekunden)

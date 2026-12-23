@@ -1,40 +1,8 @@
 <?php
 session_start();
 
-// --- GEMEINSAME SPORTWINNER API FUNKTION ---
-if (!function_exists('fetchSportwinnerAPI')) {
-    function fetchSportwinnerAPI($params)
-    {
-        $apiUrl = 'https://blbk.sportwinner.de/php/blbk/service.php';
-        $options = [
-            'http' => [
-                'method' => 'POST',
-                'header' => "Content-type: application/x-www-form-urlencoded\r\n" .
-                    "Accept: application/json, text/javascript, */*; q=0.01\r\n" .
-                    "X-Requested-With: XMLHttpRequest\r\n" .
-                    "Referer: https://blbk.sportwinner.de/\r\n" .
-                    "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\r\n",
-                'content' => http_build_query($params)
-            ],
-            'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]
-        ];
-        $context = stream_context_create($options);
-        $json = @file_get_contents($apiUrl, false, $context);
-        return $json ? json_decode($json, true) : [];
-    }
-}
-
-// --- PROXY FÜR AJAX LIGEN-ABRUF (MUSS GANZ OBEN STEHEN) ---
-if (isset($_GET['ajax']) && $_GET['ajax'] === 'get_ligen') {
-    require_once __DIR__ . '/../../../db.php';
-    $saison_id = $_GET['saison_id'] ?? '';
-    header('Content-Type: application/json');
-    echo json_encode(fetchSportwinnerAPI(['command' => 'GetLigaArray', 'id_saison' => $saison_id, 'id_bezirk' => 0, 'art' => 1, 'favorit' => '']));
-    exit;
-}
-
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 // 1. ZUGRIFFSPRÜFUNG
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
@@ -50,6 +18,15 @@ if (!$canNewsEdit) {
 }
 
 require_once __DIR__ . '/../../../db.php';
+require_once __DIR__ . '/../../../sportwinner_helper.php'; // fetchSportwinnerAPI
+
+// --- PROXY FÜR AJAX LIGEN-ABRUF (nur für berechtigte, eingeloggte Nutzer; muss vor jeder HTML-Ausgabe stehen) ---
+if (isset($_GET['ajax']) && $_GET['ajax'] === 'get_ligen') {
+    $saison_id = (string) ($_GET['saison_id'] ?? '');
+    header('Content-Type: application/json');
+    echo json_encode(fetchSportwinnerAPI(['command' => 'GetLigaArray', 'id_saison' => $saison_id, 'id_bezirk' => 0, 'art' => 1, 'favorit' => '']));
+    exit;
+}
 
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 if (!$id) {
@@ -72,6 +49,7 @@ $stmtBilder->execute([$id]);
 $bilder = $stmtBilder->fetchAll(PDO::FETCH_ASSOC);
 
 $pageTitle = "News bearbeiten";
+$useEditor = true;
 require_once __DIR__ . '/../../../templates/header.php';
 require_once __DIR__ . '/../../../templates/navigation.php';
 ?>
@@ -85,6 +63,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
 
     <form action="aktualisieren.php" method="POST" enctype="multipart/form-data" class="content-tile"
         style="max-width: 800px;">
+        <?= csrf_field() ?>
         <input type="hidden" name="id" value="<?= $news['id'] ?>">
 
         <div class="form-group">
@@ -101,8 +80,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
 
         <!-- NEU: SPORTWINNER SPIELTAG KOPPLUNG -->
         <div class="form-group">
-            <label
-                style="cursor: pointer; display: flex; align-items: center; gap: 10px; font-weight: bold; padding: 10px; background: #eef2f5; border-radius: 5px;">
+            <label class="spielbericht-toggle-label">
                 <input type="checkbox" id="is_spielbericht" name="is_spielbericht" value="1"
                     onchange="toggleSpielberichtFields()" style="width: 20px; height: 20px;"
                     <?= !empty($news['is_spielbericht']) ? 'checked' : '' ?>>
@@ -110,8 +88,8 @@ require_once __DIR__ . '/../../../templates/navigation.php';
             </label>
         </div>
 
-        <div id="spielbericht_fields"
-            style="display: <?= !empty($news['is_spielbericht']) ? 'block' : 'none' ?>; background: #f9f9f9; padding: 15px; border-radius: 8px; margin-bottom: 20px; border: 1px dashed #ccc;">
+        <div id="spielbericht_fields" class="spielbericht-fields-box"
+            style="display: <?= !empty($news['is_spielbericht']) ? 'block' : 'none' ?>;">
             <div class="form-group">
                 <label for="sw_saison_id">Saison:</label>
                 <select id="sw_saison_id" name="sw_saison_id" class="form-control" onchange="loadLigen()">
@@ -145,6 +123,8 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                 class="form-control" style="border: none; padding: 0;">
             <small style="color: #666; display: block; margin-top: 5px;">Erlaubt: JPG, PNG, WEBP. Max. 5MB pro
                 Bild.</small>
+            <div id="image_preview_container" style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 15px;">
+            </div>
         </div>
 
         <!-- NEU: Bilder-Verwaltung -->
@@ -160,11 +140,11 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                         <div class="admin-image-actions">
                             <?php if ($bild['is_deleted']): ?>
                                 <?php if ($canNewsDeleteHard): // Nur wer endgültig löschen darf, darf auch wiederherstellen ?>
-                                    <a href="bild_aktion.php?action=restore&bild_id=<?= $bild['id'] ?>&news_id=<?= $id ?>"
+                                    <a href="bild_aktion.php?action=restore&bild_id=<?= (int) $bild['id'] ?>&news_id=<?= (int) $id ?>&<?= csrf_query() ?>"
                                         class="btn-restore" title="Wiederherstellen" style="margin-right: 10px;">
                                         <i class="fas fa-undo"></i>
                                     </a>
-                                    <a href="bild_aktion.php?action=hard_delete&bild_id=<?= $bild['id'] ?>&news_id=<?= $id ?>"
+                                    <a href="bild_aktion.php?action=hard_delete&bild_id=<?= (int) $bild['id'] ?>&news_id=<?= (int) $id ?>&<?= csrf_query() ?>"
                                         class="btn-delete" title="Endgültig löschen"
                                         onclick="return confirm('Bild wirklich ENDGÜLTIG vom Server löschen? Dieser Vorgang kann nicht rückgängig gemacht werden.');">
                                         <i class="fas fa-trash-alt"></i>
@@ -172,7 +152,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                                 <?php endif; ?>
                             <?php else: ?>
                                 <?php if ($canNewsDelete): ?>
-                                    <a href="bild_aktion.php?action=delete&bild_id=<?= $bild['id'] ?>&news_id=<?= $id ?>"
+                                    <a href="bild_aktion.php?action=delete&bild_id=<?= (int) $bild['id'] ?>&news_id=<?= (int) $id ?>&<?= csrf_query() ?>"
                                         class="btn-delete" title="Löschen"
                                         onclick="return confirm('Bild archivieren? Es kann später wiederhergestellt werden.')">
                                         <i class="fas fa-trash"></i>
@@ -194,7 +174,15 @@ require_once __DIR__ . '/../../../templates/navigation.php';
         CKEDITOR.replace('inhalt', {
             height: 300,
             language: 'de',
-            versionCheck: false
+            versionCheck: false,
+            on: {
+                instanceReady: function (evt) {
+                    if (document.body.classList.contains('dark-mode')) {
+                        evt.editor.document.getBody().setStyle('background-color', '#252525');
+                        evt.editor.document.getBody().setStyle('color', '#e0e0e0');
+                    }
+                }
+            }
         });
 
         // JavaScript für die Sportwinner-Felder
@@ -242,6 +230,75 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                 loadLigen(savedLigaId);
             }
         });
+
+        // Bildvorschau für Uploads
+        let selectedFiles = [];
+
+        document.getElementById('bilder').addEventListener('change', function (event) {
+            selectedFiles = Array.from(event.target.files);
+            updatePreviewAndInput();
+        });
+
+        function updatePreviewAndInput() {
+            const previewContainer = document.getElementById('image_preview_container');
+            previewContainer.innerHTML = ''; // Leeren, falls schon Bilder ausgewählt wurden
+
+            const dt = new DataTransfer();
+
+            selectedFiles.forEach((file, index) => {
+                dt.items.add(file);
+
+                if (file.type.startsWith('image/')) {
+                    const reader = new FileReader();
+                    reader.onload = function (e) {
+                        const wrapper = document.createElement('div');
+                        wrapper.style.position = 'relative';
+                        wrapper.style.display = 'inline-block';
+
+                        const img = document.createElement('img');
+                        img.src = e.target.result;
+                        img.style.maxWidth = '100px';
+                        img.style.maxHeight = '100px';
+                        img.style.objectFit = 'cover';
+                        img.style.borderRadius = '5px';
+                        img.style.border = '1px solid #ccc';
+                        img.style.boxShadow = '0 2px 4px rgba(0,0,0,0.1)';
+
+                        const removeBtn = document.createElement('button');
+                        removeBtn.innerHTML = '&times;';
+                        removeBtn.style.position = 'absolute';
+                        removeBtn.style.top = '-8px';
+                        removeBtn.style.right = '-8px';
+                        removeBtn.style.background = '#e74c3c';
+                        removeBtn.style.color = 'white';
+                        removeBtn.style.border = 'none';
+                        removeBtn.style.borderRadius = '50%';
+                        removeBtn.style.width = '24px';
+                        removeBtn.style.height = '24px';
+                        removeBtn.style.cursor = 'pointer';
+                        removeBtn.style.fontWeight = 'bold';
+                        removeBtn.style.display = 'flex';
+                        removeBtn.style.alignItems = 'center';
+                        removeBtn.style.justifyContent = 'center';
+                        removeBtn.style.boxShadow = '0 2px 4px rgba(0,0,0,0.2)';
+
+                        removeBtn.onclick = function (ev) {
+                            ev.preventDefault();
+                            selectedFiles.splice(index, 1);
+                            updatePreviewAndInput();
+                        };
+
+                        wrapper.appendChild(img);
+                        wrapper.appendChild(removeBtn);
+                        previewContainer.appendChild(wrapper);
+                    }
+                    reader.readAsDataURL(file);
+                }
+            });
+
+            // Das Input-Feld aktualisieren
+            document.getElementById('bilder').files = dt.files;
+        }
     </script>
 </main>
 

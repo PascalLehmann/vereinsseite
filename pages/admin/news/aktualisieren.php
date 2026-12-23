@@ -1,6 +1,6 @@
 <?php
 session_start();
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 error_reporting(E_ALL);
 
 // 1. ZUGRIFFSPRÜFUNG
@@ -18,6 +18,7 @@ require_once __DIR__ . '/../../../db.php';
 require_once __DIR__ . '/../image_helper.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
     $id = (int) $_POST['id'];
     $titel = trim($_POST['titel'] ?? '');
 
@@ -71,12 +72,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         throw new Exception("Die Dateiendung ist nicht erlaubt.");
                     }
 
-                    $neuer_dateiname = uniqid() . '_' . bin2hex(random_bytes(4)) . '.' . $dateiendung;
-                    $ziel_pfad_absolut = $upload_dir . $neuer_dateiname;
-                    $ziel_pfad_db = '/uploads/news/' . $neuer_dateiname;
+                    $basisname = uniqid() . '_' . bin2hex(random_bytes(4));
 
-                    if (resizeAndCompressImage($tmp_name, $ziel_pfad_absolut, 1920, 80) || move_uploaded_file($tmp_name, $ziel_pfad_absolut)) {
-                        $stmtImg->execute([$id, $ziel_pfad_db]);
+                    $webpName = resizeCompressToWebp($tmp_name, $upload_dir . $basisname, 1920, 82);
+                    if ($webpName !== null) {
+                        $stmtImg->execute([$id, '/uploads/news/' . $webpName]);
+                    } else {
+                        $neuer_dateiname = $basisname . '.' . $dateiendung;
+                        $ziel_pfad_absolut = $upload_dir . $neuer_dateiname;
+                        if (resizeAndCompressImage($tmp_name, $ziel_pfad_absolut, 1920, 80) || move_uploaded_file($tmp_name, $ziel_pfad_absolut)) {
+                            $stmtImg->execute([$id, '/uploads/news/' . $neuer_dateiname]);
+                        }
                     }
                 }
             }
@@ -87,6 +93,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     } catch (Exception $e) {
         $pdo->rollBack();
-        die("Fehler beim Aktualisieren: " . $e->getMessage());
+        die("Fehler beim Aktualisieren: " . htmlspecialchars($e->getMessage()));
     }
 }

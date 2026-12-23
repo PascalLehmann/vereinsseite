@@ -6,6 +6,7 @@ if (empty($perms['galerie_kat_delete'])) {
 }
 
 require_once __DIR__ . '/../../../db.php';
+csrf_verify();
 
 $id = $_GET['id'] ?? 0;
 if ($id) {

@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
     header("Location: ../login.php");
@@ -15,6 +15,7 @@ require_once __DIR__ . '/../../../db.php';
 
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
     $username = trim($_POST['username'] ?? '');
     $password = $_POST['password'] ?? '';
     $rollen = $_POST['rollen'] ?? [];
@@ -60,6 +61,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
         <?php endif; ?>
 
         <form method="post" style="max-width: 400px;">
+        <?= csrf_field() ?>
             <div class="form-group">
                 <label>Benutzername:</label>
                 <input type="text" name="username" class="form-control" required autocomplete="off">

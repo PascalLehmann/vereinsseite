@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
     header("Location: ../login.php");
@@ -49,14 +49,14 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                     echo "<td>" . htmlspecialchars($u['rollen'] ?? '-') . "</td>";
                     echo "<td>";
                     echo "<a href='bearbeiten.php?id=" . $u['id'] . "' class='action-link' title='Bearbeiten'><i class='fas fa-edit'></i></a>";
-                    echo "<a href='loeschen.php?id=" . $u['id'] . "' class='delete-link' title='Löschen' onclick='return confirm(\"Möchtest du User '" . htmlspecialchars($u['username']) . "' wirklich löschen?\");'><i class='fas fa-trash'></i></a>";
+                    echo "<a href='loeschen.php?id=" . (int) $u['id'] . "&" . csrf_query() . "' class='delete-link' title='Löschen' onclick=\"return confirm(" . htmlspecialchars(json_encode("Möchtest du User '" . $u['username'] . "' wirklich löschen?", JSON_UNESCAPED_UNICODE), ENT_QUOTES) . ");\"><i class='fas fa-trash'></i></a>";
                     echo "</td>";
                     echo "</tr>";
                 }
                 echo "</table>";
             }
         } catch (PDOException $e) {
-            echo "Fehler: " . $e->getMessage();
+            echo "Fehler: " . dbFehler($e);
         }
         ?>
     </div>

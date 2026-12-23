@@ -13,6 +13,7 @@ if (empty($perms['galerie_kat_create'])) {
 require_once __DIR__ . '/../../../db.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
     $name = trim($_POST['name'] ?? '');
     if ($name !== '') {
         $stmt = $pdo->prepare("INSERT INTO galerie_kategorien (name) VALUES (?)");
@@ -34,6 +35,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
 
     <div class="content-tile" style="max-width: 500px;">
         <form method="post">
+        <?= csrf_field() ?>
             <div class="form-group">
                 <label>Name der Kategorie (z.B. Sommerfest 2025):</label>
                 <input type="text" name="name" class="form-control" required>

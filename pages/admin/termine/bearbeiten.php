@@ -1,7 +1,7 @@
 <?php
 session_start();
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', PHP_SAPI === 'cli-server' ? '1' : '0');
 
 // 1. ZUGRIFFSPRÜFUNG
 if (!isset($_SESSION['loggedin']) || $_SESSION['loggedin'] !== true) {
@@ -16,6 +16,7 @@ if (!$canTermineEdit) {
 
 // 2. DATENBANK EINBINDEN
 require_once __DIR__ . '/../../../db.php';
+require_once __DIR__ . '/../../../saison_helper.php';
 
 $id = (int) ($_GET['id'] ?? 0);
 if (!$id) {
@@ -31,9 +32,18 @@ if (!$t) {
     die("Termin nicht gefunden.");
 }
 
-// Daten für Dropdowns
-$spieler_liste = $pdo->query("SELECT id, vorname, nachname, vorstands_rolle FROM mitglieder ORDER BY vorname, nachname")->fetchAll(PDO::FETCH_ASSOC);
-$gegner_liste = $pdo->query("SELECT id, name, spielzeit FROM gegner ORDER BY name")->fetchAll(PDO::FETCH_ASSOC);
+// Daten für Dropdowns: ausgeschiedene Mitglieder ausblenden – aber die im aktuellen
+// Kader bereits eingetragenen weiterhin zeigen, damit die Aufstellung nicht verloren geht.
+$kader_ids = array_filter(array_map('intval', [
+    $t['s1'], $t['s2'], $t['s3'], $t['s4'], $t['s5'], $t['s6'],
+    $t['a1'], $t['a2'], $t['a3'], $t['spielfuehrer_id']
+]));
+$kader_filter = $kader_ids ? ' OR id IN (' . implode(',', $kader_ids) . ')' : '';
+$spieler_liste = $pdo->query("SELECT id, vorname, nachname, vorstands_rolle FROM mitglieder WHERE status <> 'ausgeschieden'$kader_filter ORDER BY vorname, nachname")->fetchAll(PDO::FETCH_ASSOC);
+$gegner_liste = getGegnerMitSaisons($pdo);
+$saisons = getSaisons($pdo);
+$aktuelle_saison_id = getAktuelleSaisonId($pdo);
+$termin_saison_id = $t['saison_id'] ?: (($t['typ'] === 'spiel') ? $aktuelle_saison_id : null);
 
 // Default Spielführer ermitteln (Sportwart oder Vorsitzender)
 $default_spielfuehrer_id = '';
@@ -55,6 +65,7 @@ if (!$default_spielfuehrer_id) {
 $pageTitle = "Termin bearbeiten";
 
 // 3. LAYOUT EINBINDEN
+$useSelect2 = true;
 require_once __DIR__ . '/../../../templates/header.php';
 require_once __DIR__ . '/../../../templates/navigation.php';
 ?>
@@ -67,6 +78,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
     </div>
 
     <form action="aktualisieren.php" method="POST" class="content-tile" style="max-width: 800px;">
+        <?= csrf_field() ?>
         <input type="hidden" name="id" value="<?= $t['id'] ?>">
 
         <div class="form-group">
@@ -96,9 +108,35 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                 value="<?= htmlspecialchars($t['titel'] ?? '') ?>">
         </div>
 
-        <div id="bereich-spiel"
-            style="background: #fdf8f5; border-left: 4px solid #e67e22; padding: 15px; margin-top: 20px; border-radius: 5px;">
+        <div id="bereich-spiel" class="termin-spiel-box">
             <h3 style="margin-top: 0; color: #e67e22;"><i class="fa-solid fa-trophy"></i> Spiel-Details</h3>
+
+            <fieldset style="border: 1px solid #ddd; border-radius: 8px; padding: 12px 15px; margin-bottom: 20px;">
+                <legend style="padding: 0 8px; font-weight: bold; color: #27ae60;"><i class="fa-solid fa-flag-checkered"></i> Ergebnis (nach dem Spiel)</legend>
+                <p style="font-size: 0.85rem; color: #666; margin: 0 0 10px;">Leer lassen, solange das Spiel noch nicht gespielt wurde.</p>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label>Mannschaftspunkte – Wir</label>
+                        <input type="number" step="0.5" min="0" max="8" name="mp_wir" class="form-control"
+                            value="<?= htmlspecialchars($t['mp_wir'] ?? '') ?>">
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label>Mannschaftspunkte – Gegner</label>
+                        <input type="number" step="0.5" min="0" max="8" name="mp_gegner" class="form-control"
+                            value="<?= htmlspecialchars($t['mp_gegner'] ?? '') ?>">
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label>Gesamtholz – Wir</label>
+                        <input type="number" min="0" name="holz_wir" class="form-control"
+                            value="<?= htmlspecialchars($t['holz_wir'] ?? '') ?>">
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label>Gesamtholz – Gegner</label>
+                        <input type="number" min="0" name="holz_gegner" class="form-control"
+                            value="<?= htmlspecialchars($t['holz_gegner'] ?? '') ?>">
+                    </div>
+                </div>
+            </fieldset>
 
             <div class="form-group" style="margin-bottom: 15px;">
                 <label for="sw_spieltag">Spieltag (Nummer) für Liveview & News</label>
@@ -107,14 +145,28 @@ require_once __DIR__ . '/../../../templates/navigation.php';
             </div>
 
             <div class="form-group">
+                <label for="saison_id">Saison</label>
+                <select id="saison_id" name="saison_id" class="form-control" style="width: 100%;">
+                    <option value="">-- Bitte wählen --</option>
+                    <?php foreach ($saisons as $s): ?>
+                        <option value="<?= (int) $s['id'] ?>" <?= ((int) $s['id'] === (int) $termin_saison_id) ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($s['label']) ?><?= $s['ist_aktuell'] ? ' (aktuell)' : '' ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+
+            <div class="form-group">
                 <label for="gegner_id">Gegner Mannschaft</label>
                 <select id="gegner_id" name="gegner_id" class="form-control select2-box" style="width: 100%;">
                     <option value="">-- Bitte wählen --</option>
                     <?php foreach ($gegner_liste as $g): ?>
-                        <option value="<?= $g['id'] ?>" data-spielzeit="<?= htmlspecialchars($g['spielzeit'] ?? '') ?>" <?= $t['gegner_id'] == $g['id'] ? 'selected' : '' ?>>
+                        <option value="<?= $g['id'] ?>" data-spielzeit="<?= htmlspecialchars($g['spielzeit'] ?? '') ?>"
+                            data-saisons="<?= htmlspecialchars($g['saison_ids']) ?>" <?= $t['gegner_id'] == $g['id'] ? 'selected' : '' ?>>
                             <?= htmlspecialchars($g['name']) ?></option>
                     <?php endforeach; ?>
                 </select>
+                <small id="gegner_saison_hinweis" style="color: #999;"></small>
             </div>
 
             <div style="display: flex; gap: 15px; align-items: center; margin-bottom: 15px;">
@@ -183,8 +235,7 @@ require_once __DIR__ . '/../../../templates/navigation.php';
             </div>
         </div>
 
-        <div id="bereich-veranstaltung"
-            style="background: #f4f8fb; border-left: 4px solid #3498db; padding: 15px; margin-top: 20px; border-radius: 5px; display: none;">
+        <div id="bereich-veranstaltung" class="termin-event-box" style="display: none;">
             <h3 style="margin-top: 0; color: #3498db;"><i class="fa-solid fa-calendar-alt"></i> Event-Details</h3>
 
             <div class="form-group">
@@ -226,7 +277,34 @@ require_once __DIR__ . '/../../../templates/navigation.php';
         const $heimspielCheckbox = $('#heimspiel_checkbox');
         const $treffpunktOrtContainer = $('#treffpunkt_ort_container');
         const $gegnerSelect = $('#gegner_id');
+        const $saisonSelect = $('#saison_id');
         const $uhrzeitInput = $('#uhrzeit');
+
+        const alleGegnerOptions = $gegnerSelect.find('option').filter(function () {
+            return this.value !== '';
+        }).toArray();
+
+        function filterGegnerNachSaison() {
+            const saison = String($saisonSelect.val() || '');
+            const aktuelleWahl = String($gegnerSelect.val() || '');
+            $gegnerSelect.find('option').filter(function () { return this.value !== ''; }).remove();
+
+            let wahlNochSichtbar = false;
+            alleGegnerOptions.forEach(function (opt) {
+                const list = (opt.getAttribute('data-saisons') || '').split(',').filter(Boolean);
+                if (!saison || list.indexOf(saison) !== -1) {
+                    $gegnerSelect.append(opt);
+                    if (opt.value === aktuelleWahl) wahlNochSichtbar = true;
+                }
+            });
+            if (!wahlNochSichtbar) $gegnerSelect.val('');
+            $gegnerSelect.trigger('change');
+
+            const anzahl = $gegnerSelect.find('option').filter(function () { return this.value !== ''; }).length;
+            $('#gegner_saison_hinweis').text(
+                (saison && anzahl === 0) ? 'Für diese Saison ist noch kein Gegner hinterlegt.' : ''
+            );
+        }
 
         function toggleBereiche() {
             if ($typSelect.val() === 'spiel') {
@@ -277,17 +355,23 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                     }
                 });
             });
-            $('.player-select').select2({ placeholder: "Bitte wählen...", allowClear: true });
+            // Kein select2()-Neuaufbau hier: Select2 liest den disabled-Status der
+            // Optionen ohnehin bei jedem Öffnen des Dropdowns neu. Ein erneutes
+            // select2()-Init aus dem change-Handler heraus (also während das
+            // Dropdown gerade schließt) hinterließ verwaiste Scroll-/Overlay-
+            // Handler und blockierte danach das Scrollen der Seite.
         }
 
         toggleBereiche();
         toggleTreffpunkt();
         updatePlayerDropdowns();
+        filterGegnerNachSaison();
         $typSelect.on('change', toggleBereiche);
         $heimspielCheckbox.on('change', toggleTreffpunkt);
         $gegnerSelect.on('change', checkAutoUhrzeit);
         $heimspielCheckbox.on('change', checkAutoUhrzeit);
         $('.player-select').on('change', updatePlayerDropdowns);
+        $saisonSelect.on('change', filterGegnerNachSaison);
     });
 </script>
 

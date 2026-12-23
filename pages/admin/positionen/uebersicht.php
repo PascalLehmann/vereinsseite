@@ -49,11 +49,11 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                         <tr>
                             <td style="width: 120px; text-align: center;">
                                 <?php if ($index > 0): ?>
-                                    <a href="reihenfolge.php?id=<?= $pos['id'] ?>&dir=up" class="action-link" title="Nach oben"><i
+                                    <a href="reihenfolge.php?id=<?= (int) $pos['id'] ?>&dir=up&<?= csrf_query() ?>" class="action-link" title="Nach oben"><i
                                             class="fas fa-arrow-up"></i></a>
                                 <?php endif; ?>
                                 <?php if ($index < $total_positions - 1): ?>
-                                    <a href="reihenfolge.php?id=<?= $pos['id'] ?>&dir=down" class="action-link"
+                                    <a href="reihenfolge.php?id=<?= (int) $pos['id'] ?>&dir=down&<?= csrf_query() ?>" class="action-link"
                                         title="Nach unten"><i class="fas fa-arrow-down"></i></a>
                                 <?php endif; ?>
                             </td>
@@ -61,10 +61,10 @@ require_once __DIR__ . '/../../../templates/navigation.php';
                                     <?= htmlspecialchars($pos['name']) ?>
                                 </strong></td>
                             <td style="width: 150px;">
-                                <a href="bearbeiten.php?id=<?= $pos['id'] ?>" class="action-link" title="Bearbeiten"><i
+                                <a href="bearbeiten.php?id=<?= (int) $pos['id'] ?>" class="action-link" title="Bearbeiten"><i
                                         class="fas fa-edit"></i></a>
-                                <a href="loeschen.php?id=<?= $pos['id'] ?>" class="delete-link" title="Löschen"
-                                    onclick="return confirm('Position \'<?= htmlspecialchars($pos['name']) ?>\' wirklich löschen?');"><i
+                                <a href="loeschen.php?id=<?= (int) $pos['id'] ?>&<?= csrf_query() ?>" class="delete-link" title="Löschen"
+                                    onclick="return confirm(<?= htmlspecialchars(json_encode('Position "' . $pos['name'] . '" wirklich löschen?', JSON_UNESCAPED_UNICODE), ENT_QUOTES) ?>);"><i
                                         class="fas fa-trash"></i></a>
                             </td>
                         </tr>
