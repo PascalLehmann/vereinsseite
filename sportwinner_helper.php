@@ -360,9 +360,63 @@ function swNameTokens(string $name): array
 }
 
 /**
+ * Gleichwertige Schreibweisen/Formen desselben Vornamens (normalisiert: kleingeschrieben,
+ * Umlaute als ae/oe/ue). Sportwinner und Vereinsliste schreiben Namen nicht immer gleich
+ * ("Bernd" statt "Bernhard"). Wer zur selben Gruppe gehoert, gilt als derselbe Vorname.
+ * Bei Bedarf einfach eine Gruppe ergaenzen.
+ */
+const SW_VORNAMEN_GRUPPEN = [
+    ['bernd', 'berndt', 'bernhard', 'bernhardt'],
+    ['guenter', 'guenther', 'gunter', 'gunther'],
+    ['dieter', 'diether'],
+    ['markus', 'marcus'],
+    ['matthias', 'mathias'],
+    ['thomas', 'tom'],
+    ['juergen', 'jurgen'],
+    ['walter', 'walther'],
+    ['johann', 'johannes'],
+    ['antonio', 'antonios'],
+    ['stefan', 'stephan'],
+    ['stefanie', 'stephanie', 'steffi'],
+    ['karl', 'carl'],
+    ['klaus', 'claus'],
+    ['christian', 'kristian'],
+    ['katharina', 'katarina', 'catharina'],
+];
+
+/** Vorname fuer den Vergleich normalisieren (Kleinschreibung, Umlaute/Akzente aufloesen). */
+function swVornameNorm(string $v): string
+{
+    return strtr(mb_strtolower(trim($v)), [
+        'ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss',
+        'é' => 'e', 'è' => 'e', 'ê' => 'e', 'á' => 'a', 'à' => 'a', 'ó' => 'o', 'ò' => 'o', 'í' => 'i', 'ú' => 'u',
+    ]);
+}
+
+/** Sind das dieselben Vornamen (gleich geschrieben oder gleiche Namensgruppe)? */
+function swVornamenGleich(string $a, string $b): bool
+{
+    $a = swVornameNorm($a);
+    $b = swVornameNorm($b);
+    if ($a === '' || $b === '') {
+        return false;
+    }
+    if ($a === $b) {
+        return true;
+    }
+    foreach (SW_VORNAMEN_GRUPPEN as $gruppe) {
+        if (in_array($a, $gruppe, true) && in_array($b, $gruppe, true)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
  * Bewertet, wie sicher ein Sportwinner-Name zu einem Mitglied (Vor-/Nachname) passt.
  *
- *   2 = eindeutig  (Nachname trifft + Vorname trifft exakt)
+ *   2 = eindeutig  (Nachname trifft + Vorname trifft exakt oder ist eine bekannte
+ *                   Namensvariante, z.B. "Bernd" = "Bernhard", siehe SW_VORNAMEN_GRUPPEN)
  *   1 = unsicher   (Nachname trifft, Vorname nur als Präfix/Initiale, oder Name
  *                   mehrdeutig)
  *   0 = kein Treffer
@@ -401,7 +455,16 @@ function swNameMatchScore(string $swName, string $vorname, string $nachname): in
         }
     }
 
-    // Präfix / Initiale (z.B. "Bernd" ~ "Bernhard", "D." ~ "Dieter")?
+    // Bekannte Namensvariante (z.B. "Bernd" = "Bernhard")?
+    foreach ($vor as $vt) {
+        foreach ($rest as $rt) {
+            if (swVornamenGleich($vt, $rt)) {
+                return 2;
+            }
+        }
+    }
+
+    // Präfix / Initiale (z.B. "Dirk" ~ "Dirko", "D." ~ "Dieter")?
     foreach ($vor as $vt) {
         foreach ($rest as $rt) {
             $short = min(strlen($vt), strlen($rt));

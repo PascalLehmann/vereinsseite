@@ -335,12 +335,13 @@ function bl_aktive_mitglieder(PDO $pdo, bool $frisch = false): array
 /**
  * Ordnet einen Sportwinner-Namen einem Mitglied zu.
  *
- * Score 2 = Nachname und Vorname passen exakt. Score 1 = Nachname passt und der Vorname
+ * Score 2 = Nachname und Vorname passen exakt (oder der Vorname ist eine bekannte
+ * Namensvariante, "Bernd" = "Bernhard"). Score 1 = Nachname passt und der Vorname
  * ist eine Abkuerzung/Kurzform ("Bernd" ~ "Bernhard", "D." ~ "Dieter"). Passt der
  * Vorname gar nicht (anderer Spieler gleichen Nachnamens), gibt es KEINE Zuordnung –
  * anders als swNameMatchScore(), das so einen Fall als "unsicher" (1) meldet.
  *
- * @return array{id:int,score:int}|null
+ * @return array{id:int,score:int,name:string}|null  name = "Vorname Nachname" laut Mitgliederliste
  */
 function bl_match_mitglied(string $swName, array $mitglieder): ?array
 {
@@ -366,7 +367,11 @@ function bl_match_mitglied(string $swName, array $mitglieder): ?array
             }
         }
         if ($sc > 0 && ($best === null || $sc > $best['score'])) {
-            $best = ['id' => (int) $m['id'], 'score' => $sc];
+            $best = [
+                'id'    => (int) $m['id'],
+                'score' => $sc,
+                'name'  => trim($m['vorname'] . ' ' . $m['nachname']),
+            ];
         }
     }
     return $best;
@@ -379,7 +384,8 @@ function bl_match_mitglied(string $swName, array $mitglieder): ?array
  * Historie-Datei hat Vorrang; sonst die aktuelle Saison live/aus dem Cache.
  *
  * Es werden nur Spieler geliefert, die zu einem aktiven oder passiven Mitglied
- * passen (`mitglied_id` ist dann gesetzt). Wer nicht (mehr) im Verein ist, bleibt
+ * passen (`mitglied_id` ist dann gesetzt); bei eindeutiger Zuordnung steht in `name`
+ * der Name aus der Mitgliederliste (`name_sw` behaelt die Sportwinner-Schreibweise). Wer nicht (mehr) im Verein ist, bleibt
  * draussen; `ausgeblendet` nennt die Anzahl.
  *
  * @return array{quelle:string,liga:string,klub:string,stand:?string,ligen:array,
@@ -427,6 +433,11 @@ function getSaisonBestenliste(PDO $pdo, string $label): array
         }
         $r['mitglied_id'] = $m['id'];
         $r['match_score'] = $m['score'];
+        if ($m['score'] === 2) {
+            // Bei eindeutiger Zuordnung gilt der Name aus der Mitgliederliste, nicht die
+            // (manchmal abweichende) Schreibweise in Sportwinner.
+            $r['name'] = $m['name'];
+        }
         foreach (($r['ligen'] ?? []) as $l) {
             if (($l['liga'] ?? '') !== '') {
                 $ligen[$l['liga']] = true;
